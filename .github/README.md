@@ -124,19 +124,27 @@ each package stands alone.
 ## Unsafe Rust
 
 The full policy lives in [`docs/unsafe-policy.md`](../docs/unsafe-policy.md).
-Summary:
+Summary (updated 2026-12-13 — the HIP backend and XRT integration introduced
+the workspace's first `unsafe`, in dedicated FFI modules only):
 
 | Crate | `unsafe` blocks | Notes |
 |---|---|---|
 | `cc-launcher` | 0 | `#![warn(unsafe_op_in_unsafe_fn)]` crate-wide |
-| `cc-flash-serve` | 0 | `#![warn(unsafe_op_in_unsafe_fn)]` crate-wide |
+| `cc-flash-serve` | 10 (+2 `unsafe impl Send/Sync`) | `hip.rs` (7: dlopen/dlsym HIP runtime loader + `dmalloc`/`error_string` FFI), `fatbin.rs` (2: `hipModule*` code-object loading; plus the `KernelRegistry` Send/Sync impls), `hgn.rs` (1: read-only `memmap2` checkpoint mapping) |
 | `cc-halogen-tools` | 0 | `#![warn(unsafe_op_in_unsafe_fn)]` crate-wide |
-| `cc-halogen-npu` | 0 | `#![warn(unsafe_op_in_unsafe_fn)]` crate-wide |
+| `cc-halogen-npu` | 23 | `xrt/ffi.rs` (3: dlopen/dlsym XRT loader), `xrt/session.rs` (20: XRT C++ ABI lifecycle calls over owned heap slots) |
 | `cc-halogen-healthcheck` | 0 | `#![warn(unsafe_op_in_unsafe_fn)]` crate-wide |
 
-**Zero `unsafe` blocks across all five crates.** The policy permits `unsafe`
-only where porting C++ patterns demands it (minimised, isolated in dedicated
-modules, `// SAFETY:`-annotated, tested); so far no port has needed it.
+**33 `unsafe` blocks across two crates**, every one confined to a dedicated
+FFI/loader module behind a safe API, every block carrying a `// SAFETY:`
+annotation, and every module shipping tests for its invariants and failure
+modes. The only external dependency in the entire workspace is `memmap2 0.9`
+(read-only checkpoint mapping); all FFI signatures are hand-declared
+`extern "C"` against the reference binaries' import catalogues. The policy
+permits `unsafe` only where porting C++ patterns demands it (minimised,
+isolated in dedicated modules, `// SAFETY:`-annotated, tested) — see
+[`docs/unsafe-policy.md`](../docs/unsafe-policy.md) for the per-module
+rationale.
 
 ## Project status
 
