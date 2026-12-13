@@ -1,3 +1,9 @@
 .tmp/
 tmp/
 target/
+result
+result-*
+run.log
+.gcroot/
+.direnv/
+.ai-jail
