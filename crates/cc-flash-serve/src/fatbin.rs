@@ -282,7 +282,14 @@ pub struct KernelRegistry {
     cache: Mutex<HashMap<String, ffi::hipFunction_t>>,
 }
 
+// SAFETY: per the struct docs above — `modules`/`kernels` are immutable
+// after construction, `cache` is behind a `Mutex`, and the `hipModule_t`/
+// `hipFunction_t` handles are opaque POD values only ever passed by value
+// to the HIP FFI (never dereferenced through this type), so sharing the
+// registry across threads cannot race or alias.
 unsafe impl Send for KernelRegistry {}
+// SAFETY: same invariants as the `Send` impl above — the only mutable
+// state is the mutex-guarded `cache`, and handle reads are immutable.
 unsafe impl Sync for KernelRegistry {}
 
 impl KernelRegistry {
@@ -328,6 +335,13 @@ impl KernelRegistry {
     pub fn load(runtime: &hip::HipRuntime, data: &[u8]) -> Result<Self, String> {
         Self::with_loader(data, |payload| {
             let mut module = core::ptr::null_mut();
+            // SAFETY: `runtime.hipModuleLoadData` is a non-null function
+            // pointer the `bind!` catalogue resolved from the HIP library,
+            // with exactly the C ABI modelled above. `&mut module` is the
+            // initialised out-param HIP writes only on success, and
+            // `payload` is a stable borrow of the fatbin file bytes owned
+            // by the caller's `data` for the whole call. The `error == 0`
+            // and null-handle checks below gate any later use.
             let error =
                 unsafe { (runtime.hipModuleLoadData)(&mut module, payload.as_ptr().cast()) };
             if error == 0 && !module.is_null() {
@@ -364,6 +378,13 @@ impl KernelRegistry {
         let handle = self.modules.get(self.lookup(name)?)?.handle;
         let c_name = CString::new(name).ok()?;
         let mut func = core::ptr::null_mut();
+        // SAFETY: same ABI guarantee as `KernelRegistry::load` — a non-null
+        // pointer resolved through the `bind!` catalogue. `c_name.as_ptr()`
+        // is a NUL-terminated char pointer borrowed for exactly this call,
+        // and `handle` is a module the registry's own construction kept
+        // only when HIP reported it loaded (non-null, live code object).
+        // `&mut func` is the initialised out-param; the error/null check
+        // below gates caching the result.
         let error = unsafe { (runtime.hipModuleGetFunction)(&mut func, handle, c_name.as_ptr()) };
         if error != 0 || func.is_null() {
             return None;

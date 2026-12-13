@@ -487,11 +487,23 @@ pub mod ffi {
 macro_rules! bind {
     ($handle:expr, $symbol:expr, $ty:ty) => {{
         let name = CString::new($symbol).expect("symbol name without interior nul");
+        // SAFETY: `$handle` is a live dlopen handle owned by the enclosing
+        // `load`; `name.as_ptr()` is NUL-terminated and outlives the call.
+        // A missing symbol yields NULL, handled below.
         let ptr = unsafe { ffi::dlsym($handle, name.as_ptr()) };
         if ptr.is_null() {
+            // SAFETY: closing the handle we just opened, exactly once, on
+            // the failure path; after this the macro returns `None` and the
+            // handle is never touched again (no double-close, no use-after-
+            // close).
             unsafe { ffi::dlclose($handle) };
             return None;
         }
+        // SAFETY: the resolved symbol has exactly the C ABI modelled by
+        // `$ty` — the catalogue was cross-checked against the reference
+        // binary's HIP import table (36 runtime + 6 `hipModule*` entry
+        // points); the pointer is non-null (checked above) and the library
+        // stays mapped for the runtime's lifetime.
         unsafe { core::mem::transmute::<*mut c_void, $ty>(ptr) }
     }};
 }
@@ -907,6 +919,9 @@ impl HipRuntime {
 fn open_library() -> Option<*mut c_void> {
     for soname in ["libamdhip64.so.7", "libamdhip64.so"] {
         let name = CString::new(soname).ok()?;
+        // SAFETY: `name.as_ptr()` is a NUL-terminated C string living for
+        // the duration of the call; glibc's dlopen returns NULL on failure,
+        // which the null-check below turns into the CPU fallback.
         let handle = unsafe { ffi::dlopen(name.as_ptr(), ffi::RTLD_LAZY) };
         if !handle.is_null() {
             return Some(handle);
@@ -1341,6 +1356,10 @@ static DMALLOC_ACCOUNT: Mutex<DeviceAllocAccount> = Mutex::new(DeviceAllocAccoun
 pub fn dmalloc(runtime: &HipRuntime, bytes: u64) -> *mut c_void {
     let threshold = dmalloc_log_threshold(env::var("HALOGEN_DMALLOC_LOG").ok().as_deref());
     let mut device_ptr = core::ptr::null_mut();
+    // SAFETY: `runtime` is a fully-loaded `HipRuntime` (every bound pointer
+    // resolved non-null by the `bind!` macro above); `&mut device_ptr`
+    // outlives the synchronous call and HIP writes exactly one pointer-sized
+    // value through it on success.
     let error = match unsafe { (runtime.hipMalloc)(&mut device_ptr, bytes as usize) } {
         0 => None,
         code => Some(error_string(runtime, code)),
@@ -1364,10 +1383,17 @@ pub fn dmalloc(runtime: &HipRuntime, bytes: u64) -> *mut c_void {
 /// Renders a HIP error code through the runtime's `hipGetErrorString`
 /// (the reference's `HIP %s:%d: %s` message body).
 pub fn error_string(runtime: &HipRuntime, error: c_int) -> String {
+    // SAFETY: `runtime.hipGetErrorString` is bound non-null (bind! macro);
+    // the HIP contract guarantees a NUL-terminated static string for any
+    // error code, and the null-check below guards the (unexpected) NULL.
     let raw = unsafe { (runtime.hipGetErrorString)(error) };
     if raw.is_null() {
         format!("hipError {error}")
     } else {
+        // SAFETY: `raw` is non-null (checked above) and NUL-terminated per
+        // the HIP `hipGetErrorString` contract; the string's lifetime covers
+        // this synchronous borrow, and `to_string_lossy` copies before any
+        // later HIP call could invalidate it.
         unsafe { CStr::from_ptr(raw) }
             .to_string_lossy()
             .into_owned()

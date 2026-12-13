@@ -865,7 +865,13 @@ impl<'a> MtpEngine<'a> {
         let mut rounds = 0usize;
         let mut committed = 0usize;
         let mut progress = crate::protocol::GenProgress::new(request.req);
+        // Port-original diagnostics (HALOGEN_TRACE-gated, stderr only):
+        // the first accepted token's latency and a per-round summary tick
+        // (the first round, then every eighth), so the draft/verify cost
+        // shape is as measurable here as in `protocol::generate_tokens`.
+        let trace = crate::trace_enabled();
         while n_gen < limit {
+            let round_start = std::time::Instant::now();
             // The gate-0 round degenerates to the live row alone (the
             // module docs' byte-identity rule).
             let n = if self.config.gate_p <= 0.0 {
@@ -938,6 +944,15 @@ impl<'a> MtpEngine<'a> {
                 if let Some(tick) = progress.line(n_gen, started) {
                     crate::log_info(&tick);
                 }
+                if trace && n_gen == 1 {
+                    crate::log_trace(&format!(
+                        "flash_serve: req {} trace: first token {} after {} ms (mtp round {})",
+                        request.req,
+                        token.index,
+                        round_start.elapsed().as_millis(),
+                        rounds
+                    ));
+                }
                 if request.eos.contains(&token_id) {
                     reason = "stop";
                     break;
@@ -945,6 +960,17 @@ impl<'a> MtpEngine<'a> {
                 if n_gen >= limit {
                     break;
                 }
+            }
+            if trace && (rounds == 1 || rounds.is_multiple_of(8)) {
+                crate::log_trace(&format!(
+                    "flash_serve: req {} trace: mtp round {}: {} drafted, {} accepted, {} tokens total ({} ms)",
+                    request.req,
+                    rounds,
+                    n,
+                    k,
+                    n_gen,
+                    round_start.elapsed().as_millis()
+                ));
             }
             if reason == "stop" {
                 break;

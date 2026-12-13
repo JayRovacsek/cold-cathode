@@ -5,8 +5,10 @@
 //!
 //! Contract: `docs/analysis/specs/flash_serve.md` (frozen). The whole CLI
 //! surface — mode dispatch, flag grammars, validation order, usage texts,
-//! env-var checks and exit codes — is implemented here in safe Rust
-//! (plan §7: no `unsafe` is required by this port).
+//! env-var checks and exit codes — is implemented here in safe Rust. The
+//! only `unsafe` in the crate lives in the dedicated HIP/fatbin/mmap FFI
+//! modules (`hip.rs`, `fatbin.rs`, `hgn.rs`), each block annotated per
+//! plan §7 — see `docs/unsafe-policy.md`.
 
 #![warn(unsafe_op_in_unsafe_fn)]
 
@@ -128,6 +130,27 @@ fn log_info(message: &str) {
 /// Emit a warn-level anomaly line when `HALOGEN_LOG` enables it.
 fn log_warn(message: &str) {
     if log_level().is_some_and(|enabled| LogLevel::Warn <= enabled) {
+        eprintln!("{message}");
+    }
+}
+
+/// Parse the port-original `HALOGEN_TRACE` flag (the same `0`/`1` grammar
+/// as the other boolean flags): `1` enables, anything else disables.
+pub fn parse_trace_flag(raw: Option<&str>) -> bool {
+    raw.is_some_and(|value| value == "1")
+}
+
+/// `HALOGEN_TRACE` (port-original diagnostic channel, not a reference
+/// string): sits above `HALOGEN_LOG` so the reference-shaped info lines
+/// stay byte-identical while the generation loop reports its progress.
+pub fn trace_enabled() -> bool {
+    parse_trace_flag(env_var("HALOGEN_TRACE").as_deref())
+}
+
+/// Emit a trace line when `HALOGEN_TRACE` enables it (port-original
+/// generation diagnostics, stderr only, never part of the socket reply).
+pub fn log_trace(message: &str) {
+    if trace_enabled() {
         eprintln!("{message}");
     }
 }
@@ -1246,6 +1269,17 @@ mod tests {
         assert_eq!(parse_log_level(Some("WARN")), Some(LogLevel::Warn));
         assert_eq!(parse_log_level(Some(" info ")), Some(LogLevel::Info));
         assert_eq!(parse_log_level(Some("debug")), Some(LogLevel::Info));
+    }
+
+    #[test]
+    fn halogen_trace_flag_parses() {
+        // Pure (no process-env mutation): the port-original trace channel
+        // is off unless the operator opts in with exactly `1`.
+        assert!(!parse_trace_flag(None));
+        assert!(!parse_trace_flag(Some("")));
+        assert!(!parse_trace_flag(Some("bogus")));
+        assert!(!parse_trace_flag(Some("0")));
+        assert!(parse_trace_flag(Some("1")));
     }
 
     #[test]

@@ -715,21 +715,24 @@ struct FixtureSpec {
     dtype: u32,
 }
 
-/// Build the full tensor-name set (48 layers, both mixers, the block
-/// tensors for the layer kind, the MoE MLP, the layer-1 PLE extras and the
-/// top-level tensors) with the given hidden width, every spec bf16.
-fn mini_specs(hidden: usize) -> Vec<FixtureSpec> {
+/// Build the full tensor-name set (`layers` qwen4exp layers, both mixers,
+/// the block tensors for the layer kind, the MoE MLP, the layer-1 PLE
+/// extras and the top-level tensors) at the given hidden width and vocab
+/// size, every spec bf16. Stream/head/expert/mixing constants stay pinned
+/// to the [`MINI_*`] values (v1 of the packer spike — plan-mini-hgn.md
+/// step 2 varies only the layer rung, hidden width and vocab).
+fn mini_specs_full(layers: usize, hidden: usize, vocab: usize) -> Vec<FixtureSpec> {
     // (name, kind, dims) — the top-level tensors seed the list.
     let tuples: Vec<(String, u32, Vec<u64>)> = vec![
         (
             "embed_tokens.weight".to_string(),
             2,
-            vec![MINI_VOCAB as u64, hidden as u64],
+            vec![vocab as u64, hidden as u64],
         ),
         (
             "lm_head.weight".to_string(),
             2,
-            vec![MINI_VOCAB as u64, hidden as u64],
+            vec![vocab as u64, hidden as u64],
         ),
         (
             "hyper_connection_mixer.hc_norm.weight".to_string(),
@@ -756,7 +759,7 @@ fn mini_specs(hidden: usize) -> Vec<FixtureSpec> {
             dtype: 0,
         })
         .collect();
-    for layer in 0..MINI_LAYERS {
+    for layer in 0..layers {
         let prefix = format!("layers.{layer}");
         for mixer in ["attn_hyper_connection", "mlp_hyper_connection"] {
             specs.push(FixtureSpec {
@@ -1011,6 +1014,12 @@ pub fn mini_checkpoint() -> hgn::Checkpoint {
     build_fixture("ccfs-mini-fixture.hgn", &mini_specs(MINI_HIDDEN))
 }
 
+/// The fixture defaults: [`mini_specs_full`] at the pinned layer count and
+/// vocab ([`MINI_LAYERS`], [`MINI_VOCAB`]).
+fn mini_specs(hidden: usize) -> Vec<FixtureSpec> {
+    mini_specs_full(MINI_LAYERS, hidden, MINI_VOCAB)
+}
+
 /// The mini fixture with quantised payloads on every quantised dtype the
 /// real checkpoint ships (module docs): `embed_tokens` q4c, `lm_head` ht
 /// (with its f16 planes), layer 0's `attn_hyper_connection.block_inject_weight`
@@ -1069,15 +1078,14 @@ pub fn mini_checkpoint_quantised() -> hgn::Checkpoint {
     build_fixture("ccfs-mini-quantised.hgn", &specs)
 }
 
-/// Serialise header + entries + payloads (layout per `hgn::TensorEntry`)
-/// and parse the bytes back into a checkpoint.
-fn build_fixture(file: &str, specs: &[FixtureSpec]) -> hgn::Checkpoint {
+/// Serialise header + entries + payloads (layout per `hgn::TensorEntry`).
+/// Payloads start on a 16 B-aligned offset (the entry's nbytes stays the
+/// exact payload length; the padding is filler), so every stored entry is
+/// 16 B-aligned — the engine's codec requirement. Values are the
+/// deterministic PRNG payloads of [`fixture_payload`].
+fn fixture_bytes(specs: &[FixtureSpec]) -> Vec<u8> {
     let entry_count = specs.len() as u64;
     let table_offset = hgn::HEADER_BYTES as u64;
-    // The engine requires 16 B-aligned payloads: the data section starts
-    // on a 16 B boundary and every stored payload is padded up to one
-    // (the entry's nbytes stays the exact payload length, the padding is
-    // filler), so each entry's data_offset is 16 B-aligned.
     let data_offset =
         codecs::pad16(table_offset as usize + entry_count as usize * hgn::ENTRY_BYTES) as u64;
     let mut payloads: Vec<u8> = Vec::new();
@@ -1116,6 +1124,15 @@ fn build_fixture(file: &str, specs: &[FixtureSpec]) -> hgn::Checkpoint {
     // end is 104 + n·160 ≡ 8 (mod 16)).
     bytes.resize(data_offset as usize, 0);
     bytes.extend_from_slice(&payloads);
+    debug_assert_eq!(bytes.len() as u64, declared);
+    bytes
+}
+
+/// Build the fixture checkpoint from the specs: serialise, then parse the
+/// bytes back through the real loader.
+fn build_fixture(file: &str, specs: &[FixtureSpec]) -> hgn::Checkpoint {
+    let bytes = fixture_bytes(specs);
+    let declared = bytes.len() as u64;
     hgn::load_prefix(file, bytes, declared).expect("fixture loads")
 }
 
@@ -1151,6 +1168,33 @@ fn fnv(bytes: &[u8]) -> u64 {
         hash = hash.wrapping_mul(0x100_0000_01b3);
     }
     hash
+}
+
+// ---------------------------------------------------------------------------
+// Mini qwen4exp packer (docs/plan-mini-hgn.md steps 1–3 spike)
+// ---------------------------------------------------------------------------
+
+/// The fallback dimension rung (plan step 2): twelve layers at the pinned
+/// fixture constants — a quarter of the 48-layer precedent and the rung
+/// to reach for first when a larger synthesis is unwelcome. Attention
+/// layers still sit every fourth index (3, 7 and 11 at this rung).
+pub const MINI_FALLBACK_LAYERS: usize = 12;
+
+/// Synthesise a mini qwen4exp checkpoint and return its full `.hgn` bytes.
+///
+/// The inventory is [`mini_specs_full`]'s pinned canonical name set for
+/// the given geometry: the top-level five, both per-layer hyper-connection
+/// mixers, the attention/linear block per the every-fourth alternation,
+/// the MoE MLP, and the layer-1 PLE extras. Payloads are BF16 values from
+/// the deterministic name-seeded PRNG ([`fixture_values`]) — the plan's
+/// stand-in when source safetensors are unavailable — packed through the
+/// same 160-byte entry layout and 16 B payload alignment as the real
+/// files ([`fixture_bytes`]). The spike stops at the byte-image level:
+/// feeding the result through the production [`hgn::load`] and [`load`]
+/// walk (the round-trip test below) is the proof it consumed; the plan's
+/// dual-host ladder is the follow-up.
+pub fn pack_mini(layers: usize, hidden: usize, vocab: usize) -> Vec<u8> {
+    fixture_bytes(&mini_specs_full(layers, hidden, vocab))
 }
 
 #[cfg(test)]
@@ -1391,5 +1435,53 @@ mod tests {
             .iter()
             .zip(&b.entries)
             .all(|(x, y)| x.name() == y.name() && x.data_offset() == y.data_offset()));
+    }
+
+    /// The packer round-trip (plan-mini-hgn.md steps 1–3): synthesise the
+    /// fallback rung's bytes, reload them through the production
+    /// [`hgn::load`] (not the fixture shortcut) and run a token step on
+    /// the model the load walk builds from them — the pack/parse symmetry
+    /// is the spike's contract.
+    #[test]
+    fn mini_packer_round_trips_through_the_real_loader() {
+        let bytes = pack_mini(MINI_FALLBACK_LAYERS, MINI_HIDDEN, MINI_VOCAB);
+        // Deterministic: the same geometry must produce identical bytes.
+        assert_eq!(
+            bytes,
+            pack_mini(MINI_FALLBACK_LAYERS, MINI_HIDDEN, MINI_VOCAB)
+        );
+        let dir = crate::scratch_dir();
+        let path = dir.join("cc-model-pack-mini-fallback.hgn");
+        std::fs::write(&path, &bytes).expect("write the pack");
+        let ck = hgn::load(&path.to_string_lossy()).expect("hgn::load parses the pack");
+        std::fs::remove_file(&path).ok();
+        // The pinned inventory count: five top-level, twenty-four per
+        // layer (eight mixer + nine block + seven MoE), nine layer-1 PLE
+        // extras.
+        assert_eq!(
+            ck.entries.len(),
+            MINI_FALLBACK_LAYERS * 24 + 9 + 5,
+            "canonical inventory"
+        );
+        let names: Vec<&str> = ck.entries.iter().map(hgn::TensorEntry::name).collect();
+        for required in [
+            "embed_tokens.weight",
+            "lm_head.weight",
+            "hyper_connection_mixer.input_mix_weight_up.weight",
+            // Attention on the every-fourth index (3, 7, 11 at this rung),
+            // linear elsewhere (spot-checked at 10).
+            "layers.11.self_attn.q_proj.weight",
+            "layers.10.linear_attn.in_proj_qkv.weight",
+            "layers.1.ple.value_proj.weight",
+        ] {
+            assert!(names.contains(&required), "missing {required}");
+        }
+        let model = load(&ck).expect("the packed mini loads the real path");
+        assert_eq!(model.dims.num_layers, MINI_FALLBACK_LAYERS);
+        assert_eq!(model.dims.vocab, MINI_VOCAB);
+        let forward = crate::forward::Forward::new(&ck);
+        let logits = forward.logits(&[0, 1]);
+        assert_eq!(logits.len(), MINI_VOCAB);
+        assert!(logits.iter().all(|logit| logit.is_finite()));
     }
 }

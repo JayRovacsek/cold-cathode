@@ -292,11 +292,15 @@ pub fn load_with(path: &str, anon: bool) -> Result<Checkpoint, String> {
         (Data::Owned(bytes), file_bytes)
     } else {
         let file = std::fs::File::open(path).map_err(|_| format!("cannot open {path}"))?;
-        // SAFETY: the checkpoint is a static read-only file; the reference
-        // mmaps the same file (`FUN_020bea30`), and nothing else writes it.
-        // External truncation after mapping would SIGBUS on access
-        // (memmap2's documented contract); the reference's mmap carries the
-        // same risk.
+        // SAFETY: the freshly-opened regular file satisfies `Mmap::map`'s
+        // requirement; the mapping is shared READ-ONLY (`Mmap::map`, not
+        // `MmapMut`/`map_mut` — no writable mapping of the file exists in
+        // this crate), and the bytes are only ever exposed through
+        // `Data::as_slice` (`&self` → `&[u8]`), so there is no mutable
+        // path to corrupt the on-disk checkpoint. The reference mmaps the
+        // same file (`FUN_020bea30`); an external truncation after mapping
+        // would SIGBUS on access (memmap2's documented contract) — the
+        // reference carries the same risk.
         let mmap = unsafe { memmap2::Mmap::map(&file) }
             .map_err(|_| format!("checkpoint: mmap failed on {path}"))?;
         let file_bytes = mmap.len() as u64;

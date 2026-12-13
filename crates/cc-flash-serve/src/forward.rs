@@ -34,6 +34,7 @@
 //! implementation later without touching callers.
 
 use std::sync::Mutex;
+use std::time::Instant;
 
 use crate::hgn;
 use crate::kvcache::{self, LayerRuntime, SlotPool, SlotRecord};
@@ -148,30 +149,82 @@ impl<'a> Forward<'a> {
     /// Real-path logits: reuse the cached prefix when the context only
     /// grew, otherwise re-run the single-token prefill loop (module docs).
     fn real_logits(&self, model: &Model, context: &[i64]) -> Vec<f32> {
+        // Hoisted once per call: every trace site below formats only when
+        // the channel is on, so the unset default costs one env read.
+        let trace = crate::trace_enabled();
         let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
         if pool.is_none() {
+            // Port-original diagnostics (HALOGEN_TRACE-gated): the KV-slot
+            // pool construction (one runtime set per layer, sized from the
+            // resident checkpoint) is its own stage — measure it so the
+            // first token's latency separates cold allocation from the gemv
+            // sweeps that dominate.
+            let pool_start = Instant::now();
             *pool = Some(SlotPool::single(
                 model,
                 self.checkpoint,
                 kvcache::kv8_mode(),
             ));
+            if trace {
+                crate::log_trace(&format!(
+                    "flash_serve: trace: slot pool initialised ({} layers, {} ms)",
+                    model.layers.len(),
+                    pool_start.elapsed().as_millis()
+                ));
+            }
         }
         let slot = &mut pool.as_mut().expect("pool just set").slots_mut()[0];
         if slot.context == context {
+            if trace {
+                crate::log_trace(&format!(
+                    "flash_serve: trace: forward cache hit ({} ids)",
+                    context.len()
+                ));
+            }
             return slot.logits.clone();
         }
         if !context.starts_with(&slot.context) {
             // A shorter or diverging context resets the slot and reruns
             // (the historical cache behaviour).
             *slot = SlotRecord::with_model(model);
+            crate::log_trace(
+                "flash_serve: trace: slot reset (context diverges from the cached sequence)",
+            );
         }
         // The loop always runs at least once here (the equal-context case
         // returned above), so the loop's logits are the result.
+        // Port-original diagnostics (HALOGEN_TRACE-gated): the first real
+        // logits call replays the whole prompt one token at a time (each
+        // step a full 48-layer CPU gemv sweep), so a long prompt looks
+        // like a hang. These ticks prove the model is being processed and
+        // give the measured per-token cost.
+        let replay_start = Instant::now();
+        let to_step = context.len() - slot.context.len();
+        if trace && to_step > 1 {
+            crate::log_trace(&format!(
+                "flash_serve: trace: forward replay starting: {to_step} tokens to step (slot had {})",
+                slot.context.len()
+            ));
+        }
         let mut logits = Vec::new();
-        for &token in context.iter().skip(slot.context.len()) {
+        for (index, &token) in context.iter().skip(slot.context.len()).enumerate() {
             logits = slot
                 .append_step(model, token)
                 .expect("extending a cached context stays within the slot's max-seq bound");
+            if trace && (index + 1) % 32 == 0 {
+                crate::log_trace(&format!(
+                    "flash_serve: trace: forward replay {}/{to_step} ({} ms)",
+                    index + 1,
+                    replay_start.elapsed().as_millis()
+                ));
+            }
+        }
+        if trace && to_step > 1 {
+            let ms = replay_start.elapsed().as_millis();
+            crate::log_trace(&format!(
+                "flash_serve: trace: forward replay done: {to_step} tokens in {ms} ms ({} ms/token)",
+                ms / to_step as u128
+            ));
         }
         logits
     }

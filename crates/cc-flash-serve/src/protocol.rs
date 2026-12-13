@@ -310,6 +310,44 @@ fn done_line(
     }
 }
 
+/// Tokens per second for the [`done_trace_line`] accounting: the token
+/// count divided by the wall time, `None` when either operand is zero
+/// (nothing generated, or a sub-resolution generation) so the trace never
+/// divides by zero. Pure, so the rounding edge is unit-testable.
+pub(crate) fn tok_per_sec(n_gen: usize, decode_ms: f64) -> Option<f64> {
+    if n_gen == 0 || decode_ms <= 0.0 {
+        None
+    } else {
+        Some(n_gen as f64 * 1000.0 / decode_ms)
+    }
+}
+
+/// The port-original request-completion line (HALOGEN_TRACE-gated, stderr
+/// only, never part of the socket reply): the single request's teardown
+/// accounting — done reason, counts, wall time, throughput and the MTP
+/// rounds/commit pairing when the speculative path ran. Pure string
+/// composition so the shape is unit-testable (the `D` line's twin; the
+/// tok/s segment drops when [`tok_per_sec`] has nothing to report).
+pub(crate) fn done_trace_line(
+    req: i64,
+    n_prompt: i64,
+    n_gen: usize,
+    reason: &str,
+    decode_ms: f64,
+    rounds: usize,
+    commit: usize,
+) -> String {
+    let rate = match tok_per_sec(n_gen, decode_ms) {
+        Some(rate) => format!(" ({rate:.2} tok/s)"),
+        None => String::new(),
+    };
+    format!(
+        "flash_serve: req {req} trace: request complete: reason {reason}, \
+         {n_gen} tokens ({n_prompt} prompt ids){rate} in {decode_ms:.1} ms, \
+         mtp rounds {rounds}, commit {commit}"
+    )
+}
+
 /// The refusal message the port appends to the `D <req> error …` line
 /// when a request cannot be admitted (spec §3: the engine reserves
 /// prompt plus max_tokens inside the context).
@@ -593,6 +631,23 @@ fn gen_response_into(
     if n_prompt > 0 {
         crate::log_info(&prefill_line(request.req, n_prompt, n_prompt));
     }
+    // Port-original diagnostics (HALOGEN_TRACE-gated, stderr only, never
+    // part of the socket reply): the generation start, so a request that
+    // stalls between the prefill line and the first token shows which
+    // path it took and what it is working on. Hoisted once per request;
+    // every trace site below formats only when the channel is on.
+    let trace = crate::trace_enabled();
+    if trace {
+        crate::log_trace(&format!(
+            "flash_serve: req {} trace: generation started: {} prompt ids, max_tokens {}, sample {}, progress {}, mtp {}",
+            request.req,
+            n_prompt,
+            request.max_tokens,
+            if request.sample.is_some() { "yes" } else { "no" },
+            if request.progress { "yes" } else { "no" },
+            if mtp.is_some() { "yes" } else { "no" },
+        ));
+    }
     let started = Instant::now();
     let (n_gen, reason, rounds, commit) =
         match mtp.filter(|_| !request.ids.is_empty()).and_then(|engine| {
@@ -612,6 +667,20 @@ fn gen_response_into(
             }
         };
     let decode_ms = started.elapsed().as_secs_f64() * 1000.0;
+    // Port-original diagnostics (HALOGEN_TRACE-gated, stderr only): the
+    // request teardown accounting — counts, wall time and tok/s — emitted
+    // next to the socket's `D` line but never riding it.
+    if trace {
+        crate::log_trace(&done_trace_line(
+            request.req,
+            n_prompt,
+            n_gen,
+            reason,
+            decode_ms,
+            rounds,
+            commit,
+        ));
+    }
     sink.emit(&done_line(
         request.req,
         reason,
@@ -652,10 +721,35 @@ fn generate_tokens(
     let mut n_gen = 0usize;
     let mut reason = "length";
     let mut progress = GenProgress::new(request.req);
+    // Port-original diagnostics (HALOGEN_TRACE-gated): the prefill-phase
+    // entry anchor (the forward pass replays the prompt inside the first
+    // `logits` call — see `forward::Forward::real_logits`), then the first
+    // sampled token's latency split into its measurable stages (the
+    // checkpoint-resident forward vs the sampling step) and a tick every 32
+    // tokens after it, so the decode loop's progress and cost shape are
+    // visible end to end.
+    let trace = crate::trace_enabled();
+    if trace {
+        crate::log_trace(&format!(
+            "flash_serve: req {} trace: prefill entered: {} prompt ids, budget {}",
+            request.req,
+            request.ids.len(),
+            limit
+        ));
+    }
     for _ in 0..limit {
-        let Some(token) = sampling::sample(&logits(&context), params, &mut rng) else {
+        let step_start = Instant::now();
+        let logits = logits(&context);
+        // The stage split: everything up to here is the forward pass over
+        // the resident checkpoint (a full gemv sweep on the cold first
+        // step, one incremental append after); everything after is the
+        // sampler over the resulting logits vector.
+        let sample_start = Instant::now();
+        let forward_ns = sample_start.duration_since(step_start).as_nanos();
+        let Some(token) = sampling::sample(&logits, params, &mut rng) else {
             break;
         };
+        let sample_us = sample_start.elapsed().as_micros();
         // `T <req> <token> <logprob>` (serve_api t_line_logprob
         // :1066–1074); no top-k pairs — the port requests none.
         let token_id = token.index as i64;
@@ -673,6 +767,28 @@ fn generate_tokens(
         n_gen += 1;
         if let Some(tick) = progress.line(n_gen, started) {
             crate::log_info(&tick);
+        }
+        if trace {
+            if n_gen == 1 {
+                crate::log_trace(&format!(
+                    "flash_serve: req {} trace: first token {} after {} ms: forward {} ms (covers the {}-id prompt replay), sampling {} us",
+                    request.req,
+                    token.index,
+                    step_start.elapsed().as_millis(),
+                    forward_ns / 1_000_000,
+                    request.ids.len(),
+                    sample_us
+                ));
+            } else if n_gen.is_multiple_of(32) {
+                crate::log_trace(&format!(
+                    "flash_serve: req {} trace: token {} ({} ms: forward {} ms, sampling {} us)",
+                    request.req,
+                    token.index,
+                    step_start.elapsed().as_millis(),
+                    forward_ns / 1_000_000,
+                    sample_us
+                ));
+            }
         }
         if request.eos.contains(&token_id) {
             reason = "stop";
@@ -1142,6 +1258,39 @@ mod tests {
         assert_eq!(
             prefill_line(7, 1, 1),
             "flash_serve: req 7 prefill 1/1 tokens, 0.0 s"
+        );
+    }
+
+    #[test]
+    fn tok_per_sec_guards_the_zero_operands() {
+        // The rate segment exists only with real operands: no tokens or a
+        // zero/negative wall time must not divide (they render the line
+        // without the `tok/s` fragment instead).
+        assert_eq!(tok_per_sec(0, 500.0), None);
+        assert_eq!(tok_per_sec(10, 0.0), None);
+        assert_eq!(tok_per_sec(10, -1.0), None);
+        assert_eq!(tok_per_sec(32, 1600.0), Some(20.0));
+        assert_eq!(tok_per_sec(1, 1000.0), Some(1.0));
+    }
+
+    #[test]
+    fn done_trace_line_pins_both_shapes() {
+        // The socket-less counterpart of `done_line` (goldens): the tok/s
+        // segment appears only when the rate is computable, and the MTP
+        // pairing is 0 0 on the single-token path.
+        assert_eq!(
+            done_trace_line(7, 3, 12, "length", 6000.0, 0, 0),
+            "flash_serve: req 7 trace: request complete: reason length, 12 tokens (3 prompt ids) (2.00 tok/s) in 6000.0 ms, mtp rounds 0, commit 0"
+        );
+        // The degenerate shape: zero tokens carry no rate.
+        assert_eq!(
+            done_trace_line(9, 0, 0, "length", 0.5, 0, 0),
+            "flash_serve: req 9 trace: request complete: reason length, 0 tokens (0 prompt ids) in 0.5 ms, mtp rounds 0, commit 0"
+        );
+        // The MTP path's accounting survives verbatim.
+        assert_eq!(
+            done_trace_line(1, 2, 4, "stop", 2000.0, 2, 3),
+            "flash_serve: req 1 trace: request complete: reason stop, 4 tokens (2 prompt ids) (2.00 tok/s) in 2000.0 ms, mtp rounds 2, commit 3"
         );
     }
 

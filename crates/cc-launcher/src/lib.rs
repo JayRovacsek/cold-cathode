@@ -499,6 +499,15 @@ impl Engine {
     }
 }
 
+/// The API bind host for the `all`/`api` modes. The reference v0.20.5
+/// entrypoint hard-codes `::` (entrypoint lines 1100/1862); `HALOGEN_API_BIND`
+/// is a port-original override so an IPv4-only client (e.g. a local proxy or
+/// tool that dials `127.0.0.1`) can reach the front end. Unset keeps the
+/// reference `::`; set it to `0.0.0.0` (or `127.0.0.1`) for IPv4.
+fn api_host() -> String {
+    env::var("HALOGEN_API_BIND").unwrap_or_else(|_| "::".to_string())
+}
+
 // ---------------------------------------------------------------------------
 // Sibling binary resolution (see module docs)
 // ---------------------------------------------------------------------------
@@ -1606,8 +1615,9 @@ fn start_all(eng: &Engine, checkpoint: &str) -> i32 {
         // The script path comes first (entrypoint: `python3 "$_hg_serve_api"
         // "${API_ARGS[@]}" &`), matching the `api` and `bench` modes.
         let mut api_args = vec![share_file("serve_api.py").display().to_string()];
-        // v0.20.5 (entrypoint line 1862): the `all` mode binds the API to `::`.
-        api_args.extend(eng.api_args(&tokenizer, "::", &format!("127.0.0.1:{}", eng.port)));
+        // v0.20.5 (entrypoint line 1862): the `all` mode binds the API to `::`
+        // (overridable via HALOGEN_API_BIND).
+        api_args.extend(eng.api_args(&tokenizer, &api_host(), &format!("127.0.0.1:{}", eng.port)));
         let api_args: Vec<&str> = api_args.iter().map(String::as_str).collect();
         spawn(&python, &api_args, &[])
     });
@@ -1656,8 +1666,9 @@ fn start_api(eng: &Engine, checkpoint: &str) -> i32 {
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| format!("127.0.0.1:{}", eng.port));
     let mut args = vec![share_file("serve_api.py").display().to_string()];
-    // v0.20.5 (entrypoint line 1100): the `api` mode binds to `::`.
-    args.extend(eng.api_args(&tokenizer, "::", &engine));
+    // v0.20.5 (entrypoint line 1100): the `api` mode binds to `::`
+    // (overridable via HALOGEN_API_BIND).
+    args.extend(eng.api_args(&tokenizer, &api_host(), &engine));
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     exec_program(&python, &args, &[])
 }
