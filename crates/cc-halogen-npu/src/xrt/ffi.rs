@@ -232,10 +232,23 @@ pub struct XrtRuntime {
 macro_rules! bind {
     ($handle:expr, $symbol:expr, $ty:ty) => {{
         let name = CString::new($symbol).expect("symbol name without interior nul");
+        // SAFETY: `$handle` is a live dlopen handle owned by the enclosing
+        // `open`; `name.as_ptr()` is NUL-terminated and outlives the call.
+        // A missing symbol yields NULL, which is checked below.
         let ptr = unsafe { dlsym($handle, name.as_ptr()) };
         if ptr.is_null() {
+            // SAFETY: symmetric with the `hip.rs` loader — close the handle
+            // we opened, exactly once, on the failure path; after this the
+            // macro returns `None` and the handle is never touched again
+            // (no leak, no double-close, no use-after-close).
+            unsafe { dlclose($handle) };
             return None;
         }
+        // SAFETY: the resolved symbol has exactly the C ABI modelled by
+        // `$ty` (the catalogue was cross-checked against the reference
+        // binary's mangled imports — see the module docs); the pointer is
+        // non-null (checked above) and the library stays mapped for the
+        // handle's lifetime.
         unsafe { core::mem::transmute::<*mut c_void, $ty>(ptr) }
     }};
 }
@@ -246,6 +259,9 @@ impl XrtRuntime {
     /// symbol is missing.
     pub fn open(path: &str) -> Option<Self> {
         let name = CString::new(path).ok()?;
+        // SAFETY: `name.as_ptr()` is a NUL-terminated C string living for
+        // the duration of the call; glibc's dlopen returns NULL on failure,
+        // which is checked immediately below.
         let handle = unsafe { dlopen(name.as_ptr(), RTLD_LAZY) };
         if handle.is_null() {
             return None;

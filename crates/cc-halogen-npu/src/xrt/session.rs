@@ -173,6 +173,34 @@ pub trait Backend {
                     // C++ object bytes are written through the FFI, never read
 struct Slot(std::mem::MaybeUninit<[u8; 64]>);
 
+// FFI safety contract (referenced by every `// SAFETY:` note below):
+//
+// 1. Every `Handle` passed to a bound function originates from
+//    [`alloc_slot`] in this module — a live, 8-aligned 64-byte heap slot
+//    whose lifetime is owned by the typed wrappers ([`Device`], [`Elf`],
+//    [`HwContext`], [`Kernel`], [`Run`], [`Bo`] and friends), which run
+//    the matching destructor exactly once before [`free_slot`] reclaims
+//    the slot. No handle escapes to foreign code and none is reused after
+//    its destructor ran. (Exception: [`Elf`] intentionally has no Drop —
+//    an ELF is loaded once per process and its slot is deliberately
+//    leaked for the process lifetime; the handle is still used only
+//    through the bound constructors below.)
+// 2. Every bound function pointer was resolved by [`crate::xrt::ffi`]'s
+//    `bind!` macro from a successfully opened `libxrt_coreutil.so.2` and
+//    transmuted to the exact `unsafe extern "C" fn` signature modelled
+//    there against the reference binary's mangled import catalogue; the
+//    C++ ABI assumptions (pimpl handles as `void*`, `std::string const&`
+//    as NUL-terminated `const char*`, `std::chrono::duration<i64>` as
+//    `const i64*`) are documented in that module.
+// 3. Pointers handed to XRT (`CString::as_ptr`, `&timeout_ms`, mapped
+//    buffer addresses) all outlive the synchronous call that consumes
+//    them; XRT does not retain caller strings across calls in the used
+//    surface.
+//
+// Limitation (carried from the spec): verified against the reference
+// stub only — against a real XRT the slot sizing and ABI modelling would
+// need re-validation (see the `Slot` docs above).
+
 fn alloc_slot() -> Handle {
     Box::into_raw(Box::new(Slot(std::mem::MaybeUninit::uninit()))).cast()
 }
@@ -185,6 +213,10 @@ fn alloc_slot() -> Handle {
 /// been called exactly once.
 unsafe fn free_slot(handle: Handle) {
     unsafe {
+        // SAFETY: `handle` is guaranteed by the function's Safety contract
+        // to be a live slot from `alloc_slot` whose C++ destructor has
+        // already run exactly once, so reconstructing the `Box<Slot>` and
+        // dropping it reclaims exactly the one allocation, once.
         drop(Box::from_raw(handle.cast::<Slot>()));
     }
 }
@@ -196,11 +228,13 @@ unsafe fn free_slot(handle: Handle) {
 impl Backend for XrtRuntime {
     fn device_open(&self, index: u32) -> XrtResult<Handle> {
         let handle = alloc_slot();
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
         unsafe { (self.device_ctor)(handle, index) };
         Ok(handle)
     }
 
     fn device_close(&self, handle: Handle) {
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
         unsafe {
             (self.device_dtor)(handle);
             free_slot(handle);
@@ -213,17 +247,20 @@ impl Backend for XrtRuntime {
         let path =
             CString::new(path).map_err(|_| XrtError::new("elf_load", "path contains a nul"))?;
         let handle = alloc_slot();
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
         unsafe { (self.elf_ctor)(handle, path.as_ptr()) };
         Ok(handle)
     }
 
     fn hw_context_create(&self, device: Handle, elf: Handle) -> XrtResult<Handle> {
         let handle = alloc_slot();
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
         unsafe { (self.hw_context_ctor)(handle, device.cast_const(), elf.cast_const()) };
         Ok(handle)
     }
 
     fn hw_context_close(&self, handle: Handle) {
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
         unsafe {
             (self.hw_context_dtor)(handle);
             free_slot(handle);
@@ -234,11 +271,13 @@ impl Backend for XrtRuntime {
         let name =
             CString::new(name).map_err(|_| XrtError::new("kernel_bind", "name contains a nul"))?;
         let handle = alloc_slot();
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
         unsafe { (self.ext_kernel_ctor)(handle, context.cast_const(), name.as_ptr()) };
         Ok(handle)
     }
 
     fn kernel_close(&self, handle: Handle) {
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
         unsafe {
             (self.kernel_dtor)(handle);
             free_slot(handle);
@@ -247,11 +286,13 @@ impl Backend for XrtRuntime {
 
     fn run_create(&self, kernel: Handle) -> XrtResult<Handle> {
         let handle = alloc_slot();
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
         unsafe { (self.run_ctor)(handle, kernel.cast_const()) };
         Ok(handle)
     }
 
     fn run_close(&self, handle: Handle) {
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
         unsafe {
             (self.run_dtor)(handle);
             free_slot(handle);
@@ -259,11 +300,13 @@ impl Backend for XrtRuntime {
     }
 
     fn run_set_arg(&self, run: Handle, index: i32, bo: Handle) -> XrtResult<()> {
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
         unsafe { (self.run_set_arg_at_index)(run, index, bo.cast_const()) };
         Ok(())
     }
 
     fn run_start(&self, run: Handle) -> XrtResult<()> {
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
         unsafe { (self.run_start)(run) };
         Ok(())
     }
@@ -272,11 +315,13 @@ impl Backend for XrtRuntime {
         // The duration parameter is a const reference to the i64
         // milliseconds value (the ffi.rs signature-modelling note).
         let timeout_ms = i64::try_from(timeout_ms).unwrap_or(i64::MAX);
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
         unsafe { (self.run_wait)(run.cast_const(), &timeout_ms) };
         Ok(())
     }
 
     fn run_state(&self, run: Handle) -> XrtResult<RunState> {
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
         let raw = unsafe { (self.run_state)(run.cast_const()) };
         RunState::from_raw(raw)
             .ok_or_else(|| XrtError::new("run_state", format!("unknown state value {raw}")))
@@ -284,17 +329,20 @@ impl Backend for XrtRuntime {
 
     fn bo_create(&self, device: Handle, size: u64, flags: BoFlags, bank: u32) -> XrtResult<Handle> {
         let handle = alloc_slot();
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
         unsafe { (self.bo_ctor_device)(handle, device.cast_const(), size, flags.0, bank) };
         Ok(handle)
     }
 
     fn bo_slice(&self, parent: Handle, offset: u64, size: u64) -> XrtResult<Handle> {
         let handle = alloc_slot();
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
         unsafe { (self.bo_ctor_sub)(handle, parent.cast_const(), offset, size) };
         Ok(handle)
     }
 
     fn bo_close(&self, handle: Handle) {
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
         unsafe {
             (self.bo_dtor)(handle);
             free_slot(handle);
@@ -302,6 +350,7 @@ impl Backend for XrtRuntime {
     }
 
     fn bo_map(&self, bo: Handle) -> XrtResult<*mut c_void> {
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
         let ptr = unsafe { (self.bo_map)(bo) };
         if ptr.is_null() {
             return Err(XrtError::new("bo_map", "mapping returned null"));
@@ -316,11 +365,13 @@ impl Backend for XrtRuntime {
         size: u64,
         offset: u64,
     ) -> XrtResult<()> {
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
         unsafe { (self.bo_sync)(bo, direction.as_raw(), size, offset) };
         Ok(())
     }
 
     fn bo_size(&self, bo: Handle) -> XrtResult<u64> {
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
         Ok(unsafe { (self.bo_size)(bo.cast_const()) })
     }
 }
