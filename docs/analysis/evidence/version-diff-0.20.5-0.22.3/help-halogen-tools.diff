@@ -1,0 +1,24 @@
+--- /home/jay/dev/personal/cold-cathode/docs/analysis/evidence/version-diff-0.20.5-0.22.3/help-halogen-tools-old.txt	2026-12-14 07:47:18.433514695 +1100
++++ /home/jay/dev/personal/cold-cathode/docs/analysis/evidence/version-diff-0.20.5-0.22.3/help-halogen-tools-new.txt	2026-12-14 07:47:18.436514625 +1100
+@@ -1,15 +1,7 @@
+-# OLD nix v0.20.5 halogen-tools -- invocation: timeout 20 /nix/store/lyvyw7njybryws0gizlvxpx337p33xnh-halogen-flash-server-0.20.5/bin/halogen-tools --help
++# NEW image v0.22.3 halogen-tools -- invocation: timeout 20 /home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/usr/local/bin/halogen-tools --help
+ # cwd=/home/jay/dev/personal/cold-cathode, HOME redirected to scratch, no GPU/device access attempted
+-halogen-tools: the checkpoint tools
+-  inspect FILE.hgn [--json] [--no-hash] [--threads N]
+-  verify  FILE.hgn [--threads N]
+-  ppl     FILE --ids IDS.bin [--chunk 1024|8] [--out NLL.bin] [--vs OTHER [--vs-out NLL.bin]] [--pin-trunk 0|1]
+-          [--ref-out REF.bin [--topk 128]]   write the distribution at every position (top-K, tail, argmax)
+-          [--ref REF.bin [--per-pos P.bin]]  score against it: KL(ref || this), top-1 agreement, delta p(target)
+-          [--rows-out ROWS.bin --rows LO-HI] the full fp32 logits of positions [LO, HI)
+-          [--worst N]                         with --ref: the N positions the two files disagree on most, as ids
+-          [--json]                            one object on stdout (the prose goes to stderr)
+-          [--seq 262144]                      a longer corpus is scored as consecutive sequences of this length
+-  niah    FILE --manifest CASES.tsv [--out DIR] [--max-tok N] [--pin-trunk 0|1]
+-  paired  A.bin B.bin [--label-a X] [--label-b Y] [--json]
+-# exit_code=0 
++Could not start dynamically linked executable: /home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/usr/local/bin/halogen-tools
++NixOS cannot run dynamically linked executables intended for generic
++linux environments out of the box. For more information, see:
++https://nix.dev/permalink/stub-ld
++# exit_code=127 

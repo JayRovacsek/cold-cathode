@@ -1,0 +1,4 @@
+# OLD nix v0.20.5 halogen-npu -- invocation: timeout 20 /nix/store/lyvyw7njybryws0gizlvxpx337p33xnh-halogen-flash-server-0.20.5/bin/halogen-npu --help
+# cwd=/home/jay/dev/personal/cold-cathode, HOME redirected to scratch, no GPU/device access attempted
+/nix/store/lyvyw7njybryws0gizlvxpx337p33xnh-halogen-flash-server-0.20.5/bin/halogen-npu: error while loading shared libraries: libxrt_coreutil.so.2: cannot open shared object file: No such file or directory
+# exit_code=127 

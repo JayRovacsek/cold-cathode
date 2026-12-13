@@ -1,0 +1,4 @@
+# OLD nix v0.20.5 flash_serve -- invocation: timeout 20 /nix/store/lyvyw7njybryws0gizlvxpx337p33xnh-halogen-flash-server-0.20.5/bin/flash_serve --help
+# cwd=/home/jay/dev/personal/cold-cathode, HOME redirected to scratch, no GPU/device access attempted
+usage: /nix/store/lyvyw7njybryws0gizlvxpx337p33xnh-halogen-flash-server-0.20.5/bin/flash_serve [--ck FILE] [--port P] [--bind ADDR] [--slots B] [--ctx N] [--max-tok N] [--kv-pool POSITIONS]
+# exit_code=2 

@@ -1,0 +1,43 @@
+### OLD flash_serve
+ 0x0000000000000001 (NEEDED)             Shared library: [libhipblaslt.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libamdhip64.so.7]
+ 0x0000000000000001 (NEEDED)             Shared library: [libstdc++.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libm.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+### NEW(image) flash_serve
+ 0x0000000000000001 (NEEDED)             Shared library: [libhipblaslt.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libamdhip64.so.7]
+ 0x0000000000000001 (NEEDED)             Shared library: [libstdc++.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libm.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+
+### OLD halogen-tools
+ 0x0000000000000001 (NEEDED)             Shared library: [libhipblaslt.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libamdhip64.so.7]
+ 0x0000000000000001 (NEEDED)             Shared library: [libstdc++.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libm.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+### NEW(image) halogen-tools
+ 0x0000000000000001 (NEEDED)             Shared library: [libhipblaslt.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libamdhip64.so.7]
+ 0x0000000000000001 (NEEDED)             Shared library: [libstdc++.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libm.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+
+### OLD halogen-npu
+ 0x0000000000000001 (NEEDED)             Shared library: [libxrt_coreutil.so.2]
+ 0x0000000000000001 (NEEDED)             Shared library: [libstdc++.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libm.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+### NEW(image) halogen-npu
+ 0x0000000000000001 (NEEDED)             Shared library: [libxrt_coreutil.so.2]
+ 0x0000000000000001 (NEEDED)             Shared library: [libstdc++.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libm.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+

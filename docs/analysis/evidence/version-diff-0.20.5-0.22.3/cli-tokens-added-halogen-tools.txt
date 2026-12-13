@@ -1,0 +1,47 @@
+# cli-tokens-added-halogen-tools.txt -- long-option-like tokens in NEW(v0.22.3 image) halogen-tools strings, absent from OLD(v0.20.5) halogen-tools
+# (NEW side could not be executed: NixOS stub-ld rejection of generic-linux-linked
+#  binaries -- see help-halogen-tools-new.txt / PROVENANCE.md; tokens extracted from strings.)
+--ad1
+--added
+--ba1
+--baf
+--base
+--bucket
+--buckets
+--ca1
+--check
+--corpus
+--de1
+--do1
+--file-hash
+--ge1
+--gen
+--hash-b
+--he1
+--hessia
+--hessians
+--ki1
+--kind
+--max-to
+--moe-du
+--moe-la
+--ou1
+--prompt
+--prompts
+--ro1
+--rounds
+--rounds-sampled
+--se1
+--served
+--temper
+--threads
+--to1
+--vocab
+--vocab-
+--vocab-id
+--with-t
+-bp5
+-drafter-own
+-fffff
+-hq0
+-tensor

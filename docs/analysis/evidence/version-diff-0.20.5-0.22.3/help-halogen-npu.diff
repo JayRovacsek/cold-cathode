@@ -1,0 +1,12 @@
+--- /home/jay/dev/personal/cold-cathode/docs/analysis/evidence/version-diff-0.20.5-0.22.3/help-halogen-npu-old.txt	2026-12-14 07:47:18.439514555 +1100
++++ /home/jay/dev/personal/cold-cathode/docs/analysis/evidence/version-diff-0.20.5-0.22.3/help-halogen-npu-new.txt	2026-12-14 07:47:18.442949367 +1100
+@@ -1,4 +1,7 @@
+-# OLD nix v0.20.5 halogen-npu -- invocation: timeout 20 /nix/store/lyvyw7njybryws0gizlvxpx337p33xnh-halogen-flash-server-0.20.5/bin/halogen-npu --help
++# NEW image v0.22.3 halogen-npu -- invocation: timeout 20 /home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/usr/local/bin/halogen-npu --help
+ # cwd=/home/jay/dev/personal/cold-cathode, HOME redirected to scratch, no GPU/device access attempted
+-/nix/store/lyvyw7njybryws0gizlvxpx337p33xnh-halogen-flash-server-0.20.5/bin/halogen-npu: error while loading shared libraries: libxrt_coreutil.so.2: cannot open shared object file: No such file or directory
++Could not start dynamically linked executable: /home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/usr/local/bin/halogen-npu
++NixOS cannot run dynamically linked executables intended for generic
++linux environments out of the box. For more information, see:
++https://nix.dev/permalink/stub-ld
+ # exit_code=127 

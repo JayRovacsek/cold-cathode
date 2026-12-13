@@ -1,0 +1,42 @@
+# tree-compare.txt -- file-level overview OLD(nix 0.20.5 package) vs NEW(shipped docker 0.22.3,
+# normalised onto the nix-package layout; image-extra engines/tools listed separately)
+
+## ONLY IN OLD (not in the 0.22.3 image at these paths):
+bin/halogen-flash-server          (nix wrapper script; the image carries its exports in the
+                                   docker config Env instead -- see wrapper-image-env.json)
+share/licenses/halogen-flash-server/LICENSE.md, THIRD-PARTY-NOTICES.md
+                                   (image licences live elsewhere / not extracted)
+
+## ONLY IN NEW-IMAGE (added by 0.22.3, normalised):
+bin/flash_serve-dense27
+bin/flash_serve-qwen4a3
+bin/halogen-tools-dense27
+bin/halogen-tools-qwen4a3
+bin/tiny-agents                        (240-byte python front-door shim for in-image `halogen`)
+opt/halogen/bin/halogen                (static ELF; in-image quant/calibrate/verify front-end)
+opt/halogen/bin/halogen-encode
+opt/halogen/bin/halogen-kit
+opt/halogen/dense27-tune.plan
+opt/halogen/kit/verify_tasks.json
+opt/halogen/npu/xrt.sha256
+opt/halogen/npu/xrt.version
+opt/halogen/quant/qwen4a3-stock-map.json
+opt/halogen/quant/stock-map.json
+opt/halogen/qwen4a3-tune.plan
+share/halogen/tools/ht_hgn_ref.py
+share/halogen/tools/lora_to_hgn.py
+
+## PRESENT BOTH, CONTENT DIFFERS:
+bin/flash_serve
+bin/halogen-healthcheck
+bin/halogen-npu
+bin/halogen-tools
+libexec/halogen-entrypoint.sh
+opt/halogen/flash-tune.plan
+opt/halogen/npu/models.txt
+share/halogen/tools/agent_guard.py
+share/halogen/tools/npu_api.py
+share/halogen/tools/serve_api.py
+
+## PRESENT BOTH, CONTENT IDENTICAL:
+opt/halogen/draft-vocab.lists

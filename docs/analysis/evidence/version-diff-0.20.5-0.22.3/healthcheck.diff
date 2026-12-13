@@ -1,0 +1,32 @@
+# healthcheck.diff -- bin/halogen-healthcheck CHANGED between 0.20.5 and 0.22.3
+# (the 0.18.21->0.20.5 objectives recorded it byte-identical then; md5s below).
+9bee2d57c690b10376a63d558b9e2d77  /nix/store/lyvyw7njybryws0gizlvxpx337p33xnh-halogen-flash-server-0.20.5/bin/halogen-healthcheck
+75d867244bdfaec01d6323a65e2790ff  /home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/usr/local/bin/halogen-healthcheck
+10d8b4e658b9581ae1faa1d0ef221cf0  /nix/store/lc3h0bpl89mwc7jnrjxvmwwih4dirny0-halogen-flash-server-0.22.2/bin/halogen-healthcheck
+
+--- /nix/store/lyvyw7njybryws0gizlvxpx337p33xnh-halogen-flash-server-0.20.5/bin/halogen-healthcheck	1970-01-01 10:00:01.000000000 +1000
++++ /home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/usr/local/bin/halogen-healthcheck	2026-12-14 07:39:18.838802009 +1100
+@@ -1,4 +1,4 @@
+-#!/nix/store/nnm9gdr70ihc6zc9298mzz8jpcgaciql-bash-5.3p20/bin/bash
++#!/bin/bash
+ # halogen-flash-server: source shipped as-is, comments stripped. The README is the documentation.
+ set -u
+ ENG_PORT="${HALOGEN_PORT:-8730}"
+@@ -15,13 +15,10 @@
+ 
+ api_ok() {
+ 
+-  python3 -c "
+-import sys, urllib.request
+-try:
+-    urllib.request.urlopen('http://127.0.0.1:$API_PORT/health', timeout=$WAIT)
+-except Exception as e:
+-    print(e, file=sys.stderr); sys.exit(1)
+-" 2>/dev/null
++  ( exec 3<>"/dev/tcp/127.0.0.1/$API_PORT" || exit 1
++    printf 'GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n' >&3 || exit 1
++    IFS= read -r -t "$WAIT" status <&3 || exit 1
++    case "$status" in "HTTP/1."[01]" 2"[0-9][0-9]*) exit 0 ;; *) exit 1 ;; esac ) 2>/dev/null
+ }
+ 
+ case "${1:-auto}" in

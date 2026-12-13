@@ -1,0 +1,35 @@
+NEW: def _closes_empty_block(text):
+NEW: def _fmt_ws(s):
+NEW: def _tc_decoded(k, thinking, fmt=QWEN3_FORMAT):
+NEW: def _ws_block_events(i, b):
+NEW: def _ws_body(res):
+NEW: def _ws_domain(d):
+NEW: def adapter_id(name):
+NEW: def adapter_resolve(name, names, refused=()):
+NEW: def adapters_json():
+NEW: def adapters_set(names):
+NEW: def api_key_match(headers, keys):
+NEW: def effort_map_for(levels):
+NEW: def effort_values():
+NEW: def messages_server_tool_refusal(tools, messages, search_url=None):
+NEW: def model_echo():
+NEW: def template_format(tok):
+NEW: def template_format_setup(tok):
+NEW: def tenant_conflicts(keys, env=None):
+NEW: def tenant_name(name, tenant=None):
+NEW: def tenant_of(key):
+NEW: def tenant_owns(reg_name, tenant=None):
+NEW: def thinking_off_kw(kw):
+NEW: def tokenizer_dir(where):
+NEW: def view_markers(tok):
+NEW: def ws_config(tools):
+NEW: def ws_decode(block):
+NEW: def ws_encode(r):
+NEW: def ws_error_text(code):
+NEW: def ws_host_ok(url, allowed, blocked):
+NEW: def ws_is_search_tool(t):
+NEW: def ws_map_tools(tools):
+NEW: def ws_result_block_text(block):
+NEW: def ws_result_blocks(results):
+NEW: def ws_search(query, allowed, blocked):
+NEW: def ws_text(results):

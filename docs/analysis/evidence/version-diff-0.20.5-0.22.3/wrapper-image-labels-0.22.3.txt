@@ -1,0 +1,10 @@
+"Labels":{"ai.peonist.halogen.modes":"all engine api bench sweep convert inspect verify ppl niah"
+"io.buildah.version":"1.42.1"
+"org.opencontainers.image.description":"Qwen3.8-Flash-Next inference server for AMD Strix Halo (gfx1151)"
+"org.opencontainers.image.documentation":"https://github.com/peonist-ai/halogen-flash-server"
+"org.opencontainers.image.licenses":"LicenseRef-Peonist-EULA"
+"org.opencontainers.image.revision":"e1a9453a7f11"
+"org.opencontainers.image.source":"https://github.com/peonist-ai/halogen-flash-server"
+"org.opencontainers.image.title":"halogen-flash-server"
+"org.opencontainers.image.vendor":"Peonist"
+"org.opencontainers.image.version":"0.22.3"}

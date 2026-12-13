@@ -1,0 +1,14 @@
+serve_api.py: CHANGED (+884/-88)  old_md5=c0332c0c1585adaf74aad998ca508e47 new_md5=9524a71462396a1b714c8194f746d570
+npu_api.py: CHANGED (+12/-4)  old_md5=136032e8eff7e210988f75c6de3791ce new_md5=56d38da5eedc2349587b54eb226395c1
+npu_sets.py: IDENTICAL (4b9ae7c64fa0d7599d978ca3fd23eaf1)
+tool_parse.py: IDENTICAL (36b2478cbd1e13816c3556fb652ed22e)
+agent_guard.py: CHANGED (+8/-3)  old_md5=9bba024a64d7bf620c383b3845a9f722 new_md5=e2981e632bc4973bbd72042f236328fe
+guard_bridge.py: IDENTICAL (723b7b7fb0f01413d590b66d799369cd)
+npu_guard_stream.py: IDENTICAL (840a23b14043569a64613f3e2cc94dc9)
+request_records.py: CHANGED (+186/-12)  old_md5=c95151adf13a57e266942eb10c922f1a new_md5=6d55057bcdc4932066e1cfb99949f2c6
+halogen_tools.py: IDENTICAL (6529d8ed63a65c8d24c859ea85abab12)
+ht_hgn_ref.py: NEW IN 0.22.3 (no old counterpart)
+lora_to_hgn.py: NEW IN 0.22.3 (no old counterpart)
+eval-prompts.json: identical (bab74363251b3ce1658967326bac5f58)
+bench-serving.py: identical (a1239328ec5cf12afcd79eb7b34a4278)
+halogen-bench.py: identical (819b7bd4c6b2d05cc422c6c52cd03a60)

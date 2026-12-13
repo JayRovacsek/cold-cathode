@@ -1,0 +1,41 @@
+--- /nix/store/lyvyw7njybryws0gizlvxpx337p33xnh-halogen-flash-server-0.20.5/share/halogen/tools/npu_api.py	1970-01-01 10:00:01.000000000 +1000
++++ /home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/halogen/tools/npu_api.py	2026-12-14 07:39:18.877992307 +1100
+@@ -470,6 +470,17 @@
+ SPEECH_AUDIO = (1.0, 128, 1.1, 4096)
+ SPEECH_FRAME_S = 0.08
+ SPEECH_SLOTS_PER_CHAR = 2
++SEED_MAX = 2 ** 63 - 1
++
++def speech_seed(v):
++    if v is None:
++        return None
++    if isinstance(v, str) and v.strip().isascii() and v.strip().isdigit():
++        v = int(v.strip())
++    if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= SEED_MAX:
++        raise _bad(f"seed: an integer from 0 to {SEED_MAX}")
++    return v
++
+ def speech_sampling(src, base=SPEECH_AUDIO):
+     src = src or {}
+     t, k, pen, win = (src.get(n, d) for n, d in zip(("audio_temperature", "audio_top_k", "audio_repetition_penalty", "audio_repetition_window"), base))
+@@ -1912,8 +1923,8 @@
+                 raise _bad(f"instructions: at most {SPEECH_MAX_CHARS} characters")
+             if body.get("speed") not in (None, 1, 1.0):
+                 raise _bad("speed: only 1.0")
+-            seed = body.get("seed")
+-            seed = int(seed) if isinstance(seed, int) and seed >= 0 else int.from_bytes(os.urandom(6), "little")
++            seed = speech_seed(body.get("seed"))
++            seed = seed if seed is not None else int.from_bytes(os.urandom(6), "little")
+             ids = m["tok"].encode("<|im_start|>assistant\n" + text + "<|im_end|>\n<|im_start|>assistant\n",
+                                   add_special_tokens=False).ids
+             iids = m["tok"].encode("<|im_start|>user\n" + ins + "<|im_end|>\n", add_special_tokens=False).ids if ins else []
+@@ -4281,8 +4292,7 @@
+                 raise _bad(f"instructions: {name} takes none (the voice is female or male; language picks the locale)")
+             if body.get("speed") not in (None, 1, 1.0):
+                 raise _bad("speed: only 1.0")
+-            seed = body.get("seed")
+-            seed = int(seed) if isinstance(seed, int) and seed >= 0 else None
++            seed = speech_seed(body.get("seed"))
+             msgs = [{"role": "system", "content": f"Perform TTS in {locale} using a {voice} voice."}, {"role": "user", "content": text}]
+             slots = max(64, min(SPEECH_SLOTS_MAX, SPEECH_SLOTS_PER_CHAR * len(text) + 32))
+             au = speech_sampling(body, m.get("audio_sampling", SPEECH_AUDIO))

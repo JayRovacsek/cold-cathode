@@ -1,0 +1,172 @@
+def _anth_blocks(content):
+def _anth_image(block, where):
+def _anth_system_text(content, where, defer=None, events=True):
+def _anth_tool_result(block, where, defer=None):
+def _bytes_to_unicode():
+def _closes_empty_block(text):
+def _env_bool(name):
+def _env_effort(name):
+def _env_number(name, lo, hi, kind):
+def _fmt_ws(s):
+def _gen_block_names(source):
+def _item_parts(item, audio=False):
+def _marked(o, rx):
+def _next_token_s():
+def _npu_lfm3_tools(front, chat_tools, deferred):
+def _npu_messages_req(front, req):
+def _npu_shim(model, msgs, max_tokens, stream, tools, tool_choice, **kw):
+def _output_content(out):
+def _release_slot(engine, slot_key):
+def _retry_grace_s():
+def _tc_around(a, b, at):
+def _tc_decoded(k, thinking, fmt=QWEN3_FORMAT):
+def _tc_messages(echo_reasoning):
+def _tool_event_name(b):
+def _ws_block_events(i, b):
+def _ws_body(res):
+def _ws_domain(d):
+def adapter_id(name):
+def adapter_resolve(name, names, refused=()):
+def adapters_json():
+def adapters_set(names):
+def answer_room(max_tokens):
+def anth_error(status, message):
+def anth_error_obj(status, message):
+def api_key_match(headers, keys):
+def api_key_ok(headers, keys):
+def build_app(tok, engine, ctx, max_cap=4096, queue_timeout=600,
+def cache_metric_rows(st, age):
+def chat_kwargs(req, mode="auto"):
+def chat_template_override():
+def check_template_or_exit(tok, where):
+def check_tool_schemas(tools, field="parameters"):
+def client_markers_setup(tok):
+def common_prefix_len(a, b):
+def defaults_summary():
+def deferred_tools(listed, deferred):
+def effort_is_none(req):
+def effort_map_for(levels):
+def effort_values():
+def engine_refusal(parts):
+def error_body(d):
+def expand_image_pads(ids, snap, snap2, images):
+def fe_mark(stage, value=None):
+def filter_default(req, field):
+def first_request(messages):
+def flash_model_refusal(name, npu):
+def force_prefill(mode, name, tools):
+def fork_map_on(env=None):
+def fork_maps(env=None, say=None):
+def g_line(parts):
+def gen_suffix(tok, kw):
+def grammar_draft_wanted():
+def handle_name(v):
+def ids_gen_text(ids):
+def ids_text(seq):
+def input_has_history(inp):
+def install_access_log(mode=None):
+def install_api_key(app, keys=None):
+def install_upgrade_note(app):
+def is_agent_turn(msgs, raw_turns=None):
+def lead_point(msgs, snap2, snap3, marked):
+def line_cut_char(c):
+def listen_host(host):
+def llama_piece(tok, tid):
+def load_api_keys(env=None):
+def load_model_filters(tok_dir):
+def load_serving_tokenizer(where):
+def logprob_entry(tok, tid, v):
+def lookup_view(tok, ids, open_id, close_id):
+def main():
+def map_id(v):
+def mark_last_cache_point(messages, mark):
+def mark_lead_blocks(messages, mark):
+def merges_blob(tok):
+def messages_body(split, text, done, fin, tools, pre, json_only, parallel,
+def messages_server_tool_refusal(tools, messages, search_url=None):
+def messages_stop(d, called):
+def messages_to_openai(system, messages, defer=None):
+def messages_tool_choice(tc):
+def messages_tools(tools):
+def messages_usage(d, n_prompt):
+def model_echo():
+def model_eos_ids(tok):
+def native_split(tok, where):
+def no_store_of(req) -> bool:
+def npu_count_tokens(front, req):
+def npu_lfm3_generates(front, model):
+def npu_wire_routes(app, front):
+def ns_call_fields(ns, name):
+def ns_expose(ns, name, taken):
+def oai_error(status, message, code=None):
+def orphan_key(http_request, ids, max_tokens, stops, drafter, sample, penalty,
+def p_line_progress(parts):
+def penalty_spec(req):
+def pillow_ready():
+def plain_ids(ids):
+def presented_keys(headers):
+def priority_hinted(http_request):
+def probe_template(tok, where):
+def prom_label(s):
+def reasoning_tokens(d, thinking):
+def render_once_setup(tok):
+def rendered_tools(tools):
+def responses_body(split, text, done, fin, tools, pre, json_only, parallel,
+def responses_messages(instructions, items, ns=None, audio=False):
+def responses_tools(tools, ns=None):
+def responses_usage(d, n_prompt):
+def run_template_check(tok):
+def sample_spec(req):
+def schema_text(rf):
+def server_default(req, field):
+def shield_kwargs(kw):
+def shield_messages(msgs):
+def split_encode(text, pieces=None):
+def split_setup(tok):
+def strict_names(tools):
+def strict_payload(tools, strict):
+def t_line_logprob(parts):
+def template_cache_check(tok):
+def template_format(tok):
+def template_format_setup(tok):
+def template_line(info):
+def tenant_conflicts(keys, env=None):
+def tenant_name(name, tenant=None):
+def tenant_of(key):
+def tenant_owns(reg_name, tenant=None):
+def textify_pad_mentions(ids, snap=0, snap2=0, n_images=0):
+def think_from_signature(sig):
+def think_prose_end(text, at):
+def think_signature(text):
+def thinking_off_kw(kw):
+def thinking_on(req):
+def timings_of(d, info=None):
+def token_bytes(tok, i):
+def tokenize_offsets(tok, text):
+def tokenizer_dir(where):
+def tool_choice_mode(req):
+def tool_definitions(messages):
+def tool_input(args):
+def unmark_messages(msgs, mark):
+def upgrade_offer(scope):
+def usage(d, n_prompt):
+def view_markers(tok):
+def view_segments(text):
+def vis_collect(msgs):
+def vis_decode_part(url):
+def vis_resolve_token(tok):
+def vis_smart_resize(height, width, factor=VIS_UNIT,
+def vocab_blob(tok):
+def wants_usage(req):
+def with_added_tools(chat_tools, deferred, messages):
+def ws_config(tools):
+def ws_decode(block):
+def ws_encode(r):
+def ws_error_text(code):
+def ws_host_ok(url, allowed, blocked):
+def ws_is_search_tool(t):
+def ws_map_tools(tools):
+def ws_result_block_text(block):
+def ws_result_blocks(results):
+def ws_search(query, allowed, blocked):
+def ws_text(results):

@@ -1,0 +1,8 @@
+# cli-tokens-added-flash_serve.txt -- long-option-like tokens in NEW(v0.22.3 image) flash_serve strings, absent from OLD(v0.20.5) flash_serve
+# (NEW side could not be executed: NixOS stub-ld rejection of generic-linux-linked
+#  binaries -- see help-flash_serve-new.txt / PROVENANCE.md; tokens extracted from strings.)
+--ctx-in
+--delta-
+-as0
+-rw0
+-s78

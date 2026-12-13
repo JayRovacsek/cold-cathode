@@ -1,0 +1,6 @@
+# cli-tokens-added-halogen-npu.txt -- long-option-like tokens in NEW(v0.22.3 image) halogen-npu strings, absent from OLD(v0.20.5) halogen-npu
+# (NEW side could not be executed: NixOS stub-ld rejection of generic-linux-linked
+#  binaries -- see help-halogen-npu-new.txt / PROVENANCE.md; tokens extracted from strings.)
+--form
+-qz2
+-r8-

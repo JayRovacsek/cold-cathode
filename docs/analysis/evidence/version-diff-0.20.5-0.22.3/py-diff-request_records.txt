@@ -1,0 +1,344 @@
+--- /nix/store/lyvyw7njybryws0gizlvxpx337p33xnh-halogen-flash-server-0.20.5/share/halogen/tools/request_records.py	1970-01-01 10:00:01.000000000 +1000
++++ /home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/halogen/tools/request_records.py	2026-12-14 07:39:18.798199534 +1100
+@@ -1,7 +1,9 @@
+ #!/usr/bin/env python3
+ # halogen-flash-server: source shipped as-is, comments stripped. The README is the documentation.
+ import argparse
++import array
+ import base64
++import bisect
+ import collections
+ import hashlib
+ import hmac
+@@ -18,6 +20,7 @@
+ FIELDS = ("prompt", "reply", "reasoning", "args", "results")
+ ROTATE_BYTES = 64 << 20
+ QUEUE_MAX = 2048
++IDS_SESSIONS, IDS_KEEP, IDS_DEPTH, IDS_MIN_SHARED = 64, 2, 8, 32
+ HEX16 = re.compile(r"[0-9a-f]{32}")
+ CALL_ID = re.compile(r"call_[0-9a-f]{24}")
+ 
+@@ -61,6 +64,22 @@
+ def _canon(o):
+     return json.dumps(o, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+ 
++def _dump(o):
++    return json.dumps(o, ensure_ascii=False, separators=(",", ":"))
++
++def _common_prefix(a, b):
++    n = min(len(a), len(b))
++    a = a if isinstance(a, array.array) else array.array("i", a)
++    b = b if isinstance(b, array.array) else array.array("i", b)
++    lo, hi = 0, n
++    while lo < hi:
++        mid = (lo + hi + 1) // 2
++        if a[:mid] == b[:mid]:
++            lo = mid
++        else:
++            hi = mid - 1
++    return lo
++
+ def _day(t):
+     return time.strftime("%Y-%m-%d", time.gmtime(t))
+ 
+@@ -103,8 +122,8 @@
+     except (ValueError, OSError, RuntimeError) as e:
+         raise SystemExit("serve_api: HALOGEN_RECORD_DIR is set but request records "
+                          "cannot start: %s" % e)
+-    print("serve_api: request records ON in %s (text fields: %s; cap %s GiB, %s days)"
+-          % (rc.root, ",".join(sorted(rc.text)) or "none",
++    print("serve_api: request records ON in %s (text fields: %s%s; cap %s GiB, %s days)"
++          % (rc.root, ",".join(sorted(rc.text)) or "none", "; token ids" if rc.ids else "",
+              os.environ.get("HALOGEN_RECORD_GIB", "2") or "2",
+              os.environ.get("HALOGEN_RECORD_DAYS", "90") or "90"), flush=True)
+     return rc
+@@ -115,6 +134,18 @@
+         self.cap = int(float(gib) * (1 << 30))
+         self.days = int(days)
+         self.text = parse_text_fields(text)
++        v = (os.environ.get("HALOGEN_RECORD_IDS") or "").strip().lower()
++        if v in ("1", "on", "true", "yes"):
++            self.ids = True
++        elif v in ("0", "off", "false", "no"):
++            self.ids = False
++        elif v == "":
++            self.ids = self.text == frozenset(FIELDS)
++        else:
++            raise ValueError("HALOGEN_RECORD_IDS: %r (want 1 or 0, or unset)" % v)
++        if self.ids and self.text != frozenset(FIELDS):
++            raise ValueError("HALOGEN_RECORD_IDS needs every text field kept (HALOGEN_RECORD_TEXT unset or all): "
++                             "token ids are the text in another form")
+         self.log = log
+         self.q = queue.Queue(QUEUE_MAX)
+         self.dropped = 0
+@@ -160,9 +191,12 @@
+             self.note("the writer queue is full; records are being dropped (counted in /health)")
+ 
+     def health(self):
+-        return {"dir": True, "written": self.written, "dropped": self.dropped,
+-                "dropped_cap": self.dropped_cap, "bytes": self.store.total,
+-                "text": sorted(self.text)}
++        h = {"dir": True, "written": self.written, "dropped": self.dropped,
++             "dropped_cap": self.dropped_cap, "bytes": self.store.total,
++             "text": sorted(self.text)}
++        if self.ids:
++            h["ids"] = True
++        return h
+ 
+     def flush(self, timeout=10.0):
+         t0 = time.time()
+@@ -199,6 +233,7 @@
+         self.fname = None
+         self.seen = set()
+         self.ours = collections.OrderedDict()
++        self.ids_mem = collections.OrderedDict()
+         self.total = self._scan()
+         self._prune_days()
+         self._warm()
+@@ -296,20 +331,20 @@
+                 elif isinstance(p, dict) and isinstance(p.get("text"), str):
+                     parts.append(p["text"])
+                 else:
+-                    parts.append(_canon(p))
++                    parts.append(_dump(p))
+             if all(isinstance(x, str) for x in parts):
+                 return "".join(parts)
+             return parts
+-        return _canon(c)
++        return _dump(c)
+ 
+     @staticmethod
+     def _args(a):
+         if isinstance(a, str):
+             try:
+-                return _canon(json.loads(a))
++                return _dump(json.loads(a))
+             except Exception:
+                 return a
+-        return _canon(a)
++        return _dump(a)
+ 
+     def canon_msg(self, m):
+         if not isinstance(m, dict):
+@@ -324,6 +359,9 @@
+             o["tool_calls"] = tcs
+         if m.get("tool_call_id"):
+             o["tool_call_id"] = m["tool_call_id"]
++        rc = m.get("reasoning_content")
++        if isinstance(rc, str) and rc:
++            o["reasoning_content"] = rc
+         return o
+ 
+     def redact(self, o):
+@@ -339,6 +377,8 @@
+                 return {"omitted": len(c)}
+             return [x if isinstance(x, dict) else {"omitted": len(x)} for x in c]
+         r["content"] = red(o["content"])
++        if isinstance(o.get("reasoning_content"), str) and "reasoning" not in t:
++            r["reasoning_content"] = {"omitted": len(o["reasoning_content"])}
+         if "tool_calls" in o and "args" not in t:
+             r["tool_calls"] = [dict(tc, arguments={"omitted": len(tc["arguments"])}) for tc in o["tool_calls"]]
+         return r
+@@ -405,6 +445,9 @@
+                       "calls": [{"id": c["id"], "name": c["function"]["name"]} for c in calls]}
+         rec["eng"] = j["eng"]
+         rec["wait_ms"] = j.get("wait_ms")
++        mem = []
++        if self.rc.ids and j.get("ids") is not None:
++            rec["ids"], mem = self._ids_form(rec["id"], rec["sess"], j["ids"])
+         new = []
+         if t and raw_msgs is not None:
+             units = []
+@@ -422,6 +465,14 @@
+             if nu:
+                 new.append((rh, nu))
+             rec["units"], rec["reply"] = units, rh
++            if j.get("tools"):
++                try:
++                    th, nu = self.put_unit({"role": "tools", "content": _dump(j["tools"])})
++                    rec["tools"] = th
++                    if nu:
++                        new.append((th, nu))
++                except (TypeError, ValueError):
++                    pass
+             if j["reasoning"]:
+                 zh, nu = self.put_unit({"role": "reasoning", "content": j["reasoning"]})
+                 rec["reasoning"] = zh
+@@ -429,7 +480,49 @@
+                     new.append((zh, nu))
+         for c in calls:
+             self._remember(c["id"])
+-        self._commit(rec, new, j["t"])
++        if self._commit(rec, new, j["t"]):
++            self._ids_remember(rec.get("sess"), mem)
++
++    def _ids_form(self, rid, sess, segs):
++        key = (sess or {}).get("h")
++        if not rid or not key:
++            return segs, []
++        hist = self.ids_mem.get(key)
++        cands = list(hist or ())
++        out, pend = [], []
++        for i, sg in enumerate(segs):
++            p, r = sg.get("p") or [], sg.get("r") or []
++            pa = array.array("i", p)
++            best = None
++            if len(p) >= IDS_MIN_SHARED:
++                for (brid, bi, depth, seq) in cands:
++                    if depth + 1 >= IDS_DEPTH:
++                        continue
++                    k = _common_prefix(pa, seq)
++                    if k >= IDS_MIN_SHARED and (best is None or k > best[0]):
++                        best = (k, brid, bi, depth)
++            if best is None:
++                out.append(dict(sg))
++                depth = 0
++            else:
++                k, brid, bi, depth = best
++                d = {k_: v for k_, v in sg.items() if k_ not in ("p", "r")}
++                d.update({"b": brid, "bi": bi, "k": k, "p": p[k:], "r": r})
++                out.append(d)
++                depth += 1
++            ent = (rid, i, depth, pa + array.array("i", r))
++            pend.append(ent)
++            cands = (cands + [ent])[-IDS_KEEP:]
++        return out, pend
++
++    def _ids_remember(self, sess, pend):
++        key = (sess or {}).get("h")
++        if not key or not pend:
++            return
++        hist = self.ids_mem.pop(key, [])
++        self.ids_mem[key] = (hist + pend)[-IDS_KEEP:]
++        while len(self.ids_mem) > IDS_SESSIONS:
++            self.ids_mem.popitem(last=False)
+ 
+     def _commit(self, rec, new, t):
+         line = (json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8", "replace")
+@@ -437,7 +530,7 @@
+         if self.total + need > self.rc.cap:
+             self.rc.dropped_cap += 1
+             self.rc.note("the store is at its size cap (HALOGEN_RECORD_GIB); new records are being dropped")
+-            return
++            return False
+         for h, (p, b) in new:
+             tmp = p + ".tmp"
+             with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+@@ -447,6 +540,7 @@
+             self.total += len(b)
+         self._append(t, line)
+         self.rc.written += 1
++        return True
+ 
+     def _read_src(self, src):
+         try:
+@@ -507,11 +601,89 @@
+         n = prune_days(self.root, self.rc.days, keep=self.fname)
+         if n:
+             self.total = self._scan()
++            self.ids_mem.clear()
++
++class _IdsResolver:
++
++    def __init__(self, root):
++        self.root = root
++        self.index = None
++        self.recs = collections.OrderedDict()
++        self.memo = collections.OrderedDict()
++
++    def _build(self):
++        self.index = {}
++        td = os.path.join(self.root, "turns")
++        for dd in sorted(os.listdir(td)) if os.path.isdir(td) else ():
++            for f in sorted(os.listdir(os.path.join(td, dd))):
++                fp = os.path.join(td, dd, f)
++                try:
++                    with open(fp, "rb") as fh:
++                        off = 0
++                        for ln in fh:
++                            if b'"ids"' in ln:
++                                try:
++                                    rid = json.loads(ln.decode("utf-8", "replace")).get("id")
++                                except Exception:
++                                    rid = None
++                                if rid:
++                                    self.index[rid] = (fp, off)
++                            off += len(ln)
++                except OSError:
++                    pass
++
++    def _rec(self, rid):
++        r = self.recs.get(rid)
++        if r is not None:
++            return r
++        at = self.index.get(rid)
++        if at is None:
++            return None
++        try:
++            with open(at[0], "rb") as fh:
++                fh.seek(at[1])
++                r = json.loads(fh.readline().decode("utf-8", "replace"))
++        except Exception:
++            return None
++        self.recs[rid] = r
++        if len(self.recs) > 16:
++            self.recs.popitem(last=False)
++        return r
++
++    def segment(self, rid, bi, depth=0):
++        if self.index is None:
++            self._build()
++        key = (rid, bi)
++        if key in self.memo:
++            return self.memo[key]
++        r = self._rec(rid)
++        segs = (r or {}).get("ids")
++        if not isinstance(segs, list) or not 0 <= bi < len(segs) or depth > 64:
++            return None
++        out = self.expand(segs[bi], depth + 1)
++        if out is not None:
++            self.memo[key] = out
++            if len(self.memo) > 64:
++                self.memo.popitem(last=False)
++        return out
++
++    def expand(self, sg, depth=0):
++        if "b" not in sg:
++            return list(sg.get("p") or []), list(sg.get("r") or [])
++        base = self.segment(sg["b"], int(sg.get("bi", 0)), depth)
++        if base is None:
++            return None
++        seq = base[0] + base[1]
++        k = int(sg.get("k", 0))
++        if not 0 <= k <= len(seq):
++            return None
++        return seq[:k] + list(sg.get("p") or []), list(sg.get("r") or [])
+ 
+-def iter_records(root):
++def iter_records(root, stats=None, resolve=True):
+     td = os.path.join(root, "turns")
+     if not os.path.isdir(td):
+         return
++    res = None
+     for dd in sorted(os.listdir(td)):
+         p = os.path.join(td, dd)
+         for f in sorted(os.listdir(p)):
+@@ -523,6 +695,18 @@
+                         except Exception:
+                             continue
+                         if isinstance(r, dict):
++                            segs = r.get("ids")
++                            if resolve and isinstance(segs, list) and any(isinstance(x, dict) and "b" in x for x in segs):
++                                res = res or _IdsResolver(root)
++                                full = [res.expand(x) for x in segs]
++                                if any(x is None for x in full):
++                                    del r["ids"]
++                                    r["ids_missing"] = True
++                                    if stats is not None:
++                                        stats["ids_missing"] = stats.get("ids_missing", 0) + 1
++                                else:
++                                    r["ids"] = [dict(x, p=a, r=b) for x, (a, b) in zip(
++                                        ({k: v for k, v in s_.items() if k not in ("b", "bi", "k")} for s_ in segs), full)]
+                             yield r
+             except OSError:
+                 pass

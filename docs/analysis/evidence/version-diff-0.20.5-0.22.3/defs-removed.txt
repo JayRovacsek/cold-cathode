@@ -1,0 +1,1 @@
+GONE: def _tc_decoded(k, thinking):

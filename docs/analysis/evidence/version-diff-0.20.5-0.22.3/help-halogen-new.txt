@@ -1,0 +1,17 @@
+# NEW image opt/halogen/bin/halogen -- invocation: timeout 20 /home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/opt/halogen/bin/halogen --help
+# cwd=/home/jay/dev/personal/cold-cathode, HOME redirected to scratch, no GPU/device access attempted
+halogen: one command for the server and the toolkit
+
+  halogen serve   [--models DIR] [--checkpoint FILE] [--port N]
+  halogen quant   SOURCE (--text FILE... | --records DIR | --calibration NAME) [--models DIR] [--name NAME] [--full] [--yes]
+  halogen calibrate (--text FILE... | --records DIR) --name NAME [--models DIR] [--checkpoint FILE] [--yes]
+  halogen tune    [--models DIR] --checkpoint FILE (--prompts FILE | --records DIR) [--calibrate-only] [--name NAME] [--yes]
+  halogen verify  FILE [--models DIR] [--base FILE] [--card FILE] [--measure] [--yes]
+  halogen card    FILE [--models DIR] [--write]
+  halogen profile [--models DIR] [--checkpoint FILE] (--prompts FILE | --records DIR) --name NAME [--yes]
+  halogen profile --compare A B [--models DIR]
+  halogen version
+  halogen help [COMMAND]
+
+--models DIR is needed once; it is remembered after. Exit codes: 0 done, 1 error, 2 usage, 3 refused, 4 not measured.
+# exit_code=0 

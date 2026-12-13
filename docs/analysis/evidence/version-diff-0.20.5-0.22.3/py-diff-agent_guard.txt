@@ -1,0 +1,27 @@
+--- /nix/store/lyvyw7njybryws0gizlvxpx337p33xnh-halogen-flash-server-0.20.5/share/halogen/tools/agent_guard.py	1970-01-01 10:00:01.000000000 +1000
++++ /home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/halogen/tools/agent_guard.py	2026-12-14 07:39:18.894614660 +1100
+@@ -452,7 +452,7 @@
+                      % ("it" if one else "them"))
+         return "\n".join(lines)
+ 
+-    async def wrap(self, gen, open_mark, think_open=False, think_mark="</think>"):
++    async def wrap(self, gen, open_mark, think_open=False, think_mark="</think>", ctl=None):
+         acc, out, keep = "", 0, None
+         L = len(open_mark)
+         passing = (self.known() and not self.flagged()) or open_mark in self.pre
+@@ -473,8 +473,13 @@
+                         rest = acc[keep:]
+                         if self.flagged():
+                             new = await self._decide(rest)
+-                            if new is not rest and think_open and think_mark not in acc[:keep]:
+-                                new = think_mark + "\n\n" + new
++                            if new is not rest and think_open:
++                                k = ctl.get("think_close") if ctl is not None else None
++                                n = acc[:keep].count(think_mark)
++                                if not (n > 0 if k is None else 0 <= k < n):
++                                    new = think_mark + "\n\n" + new
++                                    if k is not None:
++                                        ctl["think_close"] = n
+                             rest = new
+                         if rest:
+                             yield rest, None

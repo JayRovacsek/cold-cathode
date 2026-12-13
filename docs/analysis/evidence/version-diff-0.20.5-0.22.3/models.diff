@@ -1,0 +1,39 @@
+--- /nix/store/lyvyw7njybryws0gizlvxpx337p33xnh-halogen-flash-server-0.20.5/opt/halogen/npu/models.txt	1970-01-01 10:00:01.000000000 +1000
++++ /home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/opt/halogen/npu/models.txt	2026-12-14 07:39:18.903720036 +1100
+@@ -139,7 +139,7 @@
+ file qwen3guard-stream-0.6b qwen3guard-stream-0.6b.hnpw 813585376 3304508136b6435632c00042606fb0d0204869374abf8daacb734f7ce7c776d9
+ file qwen3guard-stream-0.6b tokenizer/tokenizer.json 11422654 aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4
+ file qwen3guard-stream-0.6b heads.npz 4247478 ad426b23dcd257fc1350b0b5b9311f3f1348ede6928ea69417067ac5ece58c41
+-model halogen-spotter-0.6b repo=peonist-ai/halogen-spotter-0.6b revision= task=classify devices=qwen3-embedding-0.6b source=peonist-ai/halogen-spotter-0.6b@cd88149807fe98be836c35ca8fab796e44677fc5 license=apache-2.0
++model halogen-spotter-0.6b repo=peonist-ai/halogen-spotter-0.6b revision=827eb67e9631fae618ed66b1b4d1b8ba74be8fca task=classify devices=qwen3-embedding-0.6b source=peonist-ai/halogen-spotter-0.6b@cd88149807fe98be836c35ca8fab796e44677fc5 license=apache-2.0
+ file halogen-spotter-0.6b halogen-spotter-0.6b.hnpw 813581112 ddf3fe003b710a80d1df80a5e6b0f66c3ffdcbbed304f8a4e88bb39c04f8676c
+ file halogen-spotter-0.6b tokenizer/tokenizer.json 11422654 aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4
+ model qwen3-embedding-4b repo=peonist-ai/halogen-npu-qwen3-embedding-4b revision=0ab7221987083c7f2ba4fcde2a2219dc95ab0523 task=embedding source=Qwen/Qwen3-Embedding-4B@5cf2132abc99cad020ac570b19d031efec650f2b license=apache-2.0
+@@ -376,6 +376,18 @@
+ file lfm3-1.7b-fast devices/u5.elf 6860648 18cb080cef8c74a239a2b198a472e5cb1fbe7c110356ceaa369b98550c70315e
+ file lfm3-1.7b-fast devices/u6.elf 73180184 e22a37afebcd79b5b3afa02601b5d79f3208005bd049502da5fd4c57eba32281
+ file lfm3-1.7b-fast devices/u7.elf 14434144 4340abb8bf48dde8904b847c9d47a5f75ae05d4c41f1f6c160b8b68b120e08b0
++model lfm3-1.7b-qad repo=peonist-ai/halogen-npu-lfm3-1.7b-qad revision=eb9877084a8017ebaa9eac384ebe7ce0bff67538 task=generate source=LiquidAI/LFM3-1.7B-GGUF@cd0c74c575b5c416f3011b5b4c298077f26ca8c2 license=lfm1.0
++file lfm3-1.7b-qad devices/NOTICE.md 6708 8908fbd49a53ee9b9f1ed5624bb0f2c360917034f3a7bc7a0b66c82fafa720f7
++file lfm3-1.7b-qad devices/consts.hnpb 321752496 14fed0860cfab5f3725e5a7a936580533b37e5794567f45b40bd676d0aa0db98
++file lfm3-1.7b-qad devices/devices.hnpm 41467 9b3d4e0ca85d9c2d9639b511e01c45b827294e07fbb52564bce730739582f2ac
++file lfm3-1.7b-qad devices/u0.elf 3428128 0edbd7a01afc0d14d1b8945022cb968cb8846e2b81417d1335eb006291a15589
++file lfm3-1.7b-qad devices/u1.elf 3487136 783a17c28b3c5eacc70fa59c879de9ed6969851180a46353f8b4746b92c1b940
++file lfm3-1.7b-qad devices/u2.elf 3582656 d8fdce76d9249ef69b33ea8b509cff8afbfb0acc3b82ec0c075ed26fbf4507c4
++file lfm3-1.7b-qad devices/u3.elf 5743896 da4c9e44dddfd76719d5ef5c92f780d91ed2a495e6f4bcad081c6508d28d8507
++file lfm3-1.7b-qad devices/u4.elf 7545096 300cd55a2d2ad49e7d9a8cb983afef395cc5ecf0ffe3e2837cdf35a966e69b6b
++file lfm3-1.7b-qad devices/u5.elf 6860648 18cb080cef8c74a239a2b198a472e5cb1fbe7c110356ceaa369b98550c70315e
++file lfm3-1.7b-qad devices/u6.elf 73180184 e22a37afebcd79b5b3afa02601b5d79f3208005bd049502da5fd4c57eba32281
++file lfm3-1.7b-qad devices/u7.elf 15548256 90b5cee18d4fdcde957a6d5b79e89d6f814da922a1836a4764cb9fd31a55bdd1
+ model d1-2b repo=peonist-ai/halogen-npu-d1-2b revision=76c2a527c6b5b2ba0bb90012eb3e9e4db29df95e task=decision source=LiquidAI/d1-2B@97c57047d5852d77e02dfac211f8768aff77a8b2 license=lfm1.0
+ file d1-2b devices/NOTICE.md 3248 0f267b3d2523ddf14997ee58660a492a9eaf10ccf6b08bf19dfdc85b9a478b91
+ file d1-2b devices/consts.hnpb 22527992 c5d4d836e49b58e6d59416cc14985daecbb4729f8fb2ddc132de7fde9c89d950
+@@ -391,7 +403,7 @@
+ file d1-2b vis/u1.elf 5430664 e0dd41bf2e1c03d1e509cbcfd90060988b2c4ac5897b68a62a50c9147692191c
+ file d1-2b vis/u2.elf 5123704 9f80ef6f97467e32f71a547d55e200b7d284bf9dedb7903ae2e4e188d25c750a
+ file d1-2b vis/u3.elf 10228104 cf26cc5ca937a4de467a86eda5e716e3cb9a1aeee9a3db4b1b44b156c89d0eec
+-model ovisocr3 repo=peonist-ai/halogen-npu-ovisocr3 revision= task=generate source=ATH-MaaS/OvisOCR3@17f255e2c8ae6d18d5d5edb0a474bd4ed39aef90 license=apache-2.0
++model ovisocr3 repo=peonist-ai/halogen-npu-ovisocr3 revision=588f22c6909e7c69d440072d96bb0d646f4f1998 task=generate source=ATH-MaaS/OvisOCR3@17f255e2c8ae6d18d5d5edb0a474bd4ed39aef90 license=apache-2.0
+ file ovisocr3 devices/NOTICE.md 6711 06ef85455827947345ff5e38752e454015bf44e9c8ad97d4df3e2f2b34c44580
+ file ovisocr3 devices/consts.hnpb 17243088 a4c8744a509a0ddf842fcee87dcbeecd1961c81a5ffc4606decb91455c2eb028
+ file ovisocr3 devices/devices.hnpm 22414 be381cc42e296dc3594520cb85d5b437e9cd7308fbbe2c6705b4c5076e91d973

@@ -1,0 +1,57 @@
+#! /nix/store/1cyiaq51190ixf0i9zs3rk4wqrfcxsvl-bash-5.3p20/bin/bash -e
+PATH=${PATH:+':'$PATH':'}
+PATH=${PATH/':''/nix/store/hd7amsvswkaw6gar09x74441d2gggab9-python3-3.14.10-env/bin'':'/':'}
+PATH='/nix/store/hd7amsvswkaw6gar09x74441d2gggab9-python3-3.14.10-env/bin'$PATH
+PATH=${PATH#':'}
+PATH=${PATH%':'}
+export PATH
+PATH=${PATH:+':'$PATH':'}
+PATH=${PATH/':''/nix/store/xk4m40bir79r77dpd4fhn07mqglby6mx-gnused-4.10/bin'':'/':'}
+PATH='/nix/store/xk4m40bir79r77dpd4fhn07mqglby6mx-gnused-4.10/bin'$PATH
+PATH=${PATH#':'}
+PATH=${PATH%':'}
+export PATH
+PATH=${PATH:+':'$PATH':'}
+PATH=${PATH/':''/nix/store/3fpypqjc14mk3ijpibayff6kcyw4vaqn-gnugrep-3.12/bin'':'/':'}
+PATH='/nix/store/3fpypqjc14mk3ijpibayff6kcyw4vaqn-gnugrep-3.12/bin'$PATH
+PATH=${PATH#':'}
+PATH=${PATH%':'}
+export PATH
+PATH=${PATH:+':'$PATH':'}
+PATH=${PATH/':''/nix/store/f0jgqrblv8pzpqgi4ixr4wjm4dz2k9kc-gawk-5.4.1/bin'':'/':'}
+PATH='/nix/store/f0jgqrblv8pzpqgi4ixr4wjm4dz2k9kc-gawk-5.4.1/bin'$PATH
+PATH=${PATH#':'}
+PATH=${PATH%':'}
+export PATH
+PATH=${PATH:+':'$PATH':'}
+PATH=${PATH/':''/nix/store/g57zg1bh6jvpzvzdpn0x6dlkcdfh55wm-coreutils-9.12/bin'':'/':'}
+PATH='/nix/store/g57zg1bh6jvpzvzdpn0x6dlkcdfh55wm-coreutils-9.12/bin'$PATH
+PATH=${PATH#':'}
+PATH=${PATH%':'}
+export PATH
+export HALOGEN_ARCH="${HALOGEN_ARCH:-gfx1151}"
+export HIP_FORCE_DEV_KERNARG="${HIP_FORCE_DEV_KERNARG:-1}"
+export HALOGEN_ATTN_FA="${HALOGEN_ATTN_FA:-64}"
+export HALOGEN_PROMPT_CACHE="${HALOGEN_PROMPT_CACHE:-2}"
+export HALOGEN_PREFILL_CHUNK="${HALOGEN_PREFILL_CHUNK:-32768}"
+export HALOGEN_KV_SLOTS="${HALOGEN_KV_SLOTS:-4}"
+export HALOGEN_CTX="${HALOGEN_CTX:-262144}"
+export HALOGEN_MAX_TOK="${HALOGEN_MAX_TOK:-32768}"
+export HALOGEN_MATMUL_ALGOS="${HALOGEN_MATMUL_ALGOS:-1}"
+export HALOGEN_MATMUL_BUCKET="${HALOGEN_MATMUL_BUCKET:-1}"
+export HALOGEN_MATMUL_TUNING_FILE="${HALOGEN_MATMUL_TUNING_FILE:-/nix/store/lc3h0bpl89mwc7jnrjxvmwwih4dirny0-halogen-flash-server-0.22.2/opt/halogen/flash-tune.plan}"
+export HALOGEN_DRAFT_VOCAB_FILE="${HALOGEN_DRAFT_VOCAB_FILE:-/nix/store/lc3h0bpl89mwc7jnrjxvmwwih4dirny0-halogen-flash-server-0.22.2/opt/halogen/draft-vocab.lists}"
+export _hg_hf="${_hg_hf:-/nix/store/hd7amsvswkaw6gar09x74441d2gggab9-python3-3.14.10-env/bin/hf}"
+export HALOGEN_TOKENIZER="${HALOGEN_TOKENIZER:-/tokenizer}"
+export HALOGEN_PORT="${HALOGEN_PORT:-8730}"
+export HALOGEN_BIND="${HALOGEN_BIND:-127.0.0.1}"
+export HALOGEN_API_PORT="${HALOGEN_API_PORT:-8731}"
+export HALOGEN_MAX_TOKENS_CAP="${HALOGEN_MAX_TOKENS_CAP:-65536}"
+export HALOGEN_QUEUE_TIMEOUT="${HALOGEN_QUEUE_TIMEOUT:-3600}"
+export HALOGEN_IMAGE_VERSION="0.22.2"
+export HALOGEN_IMAGE_ENGINES="${HALOGEN_IMAGE_ENGINES:-flash_next qwen4a3}"
+export HALOGEN_IMAGE_MODES="${HALOGEN_IMAGE_MODES:-all engine api bench sweep convert inspect verify ppl niah}"
+export PYTHONUNBUFFERED="${PYTHONUNBUFFERED:-1}"
+export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}"
+export TRANSFORMERS_VERBOSITY="${TRANSFORMERS_VERBOSITY:-error}"
+exec "/nix/store/lc3h0bpl89mwc7jnrjxvmwwih4dirny0-halogen-flash-server-0.22.2/libexec/halogen-entrypoint.sh"  "$@" 

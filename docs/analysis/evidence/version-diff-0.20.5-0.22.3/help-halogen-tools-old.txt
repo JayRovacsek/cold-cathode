@@ -1,0 +1,15 @@
+# OLD nix v0.20.5 halogen-tools -- invocation: timeout 20 /nix/store/lyvyw7njybryws0gizlvxpx337p33xnh-halogen-flash-server-0.20.5/bin/halogen-tools --help
+# cwd=/home/jay/dev/personal/cold-cathode, HOME redirected to scratch, no GPU/device access attempted
+halogen-tools: the checkpoint tools
+  inspect FILE.hgn [--json] [--no-hash] [--threads N]
+  verify  FILE.hgn [--threads N]
+  ppl     FILE --ids IDS.bin [--chunk 1024|8] [--out NLL.bin] [--vs OTHER [--vs-out NLL.bin]] [--pin-trunk 0|1]
+          [--ref-out REF.bin [--topk 128]]   write the distribution at every position (top-K, tail, argmax)
+          [--ref REF.bin [--per-pos P.bin]]  score against it: KL(ref || this), top-1 agreement, delta p(target)
+          [--rows-out ROWS.bin --rows LO-HI] the full fp32 logits of positions [LO, HI)
+          [--worst N]                         with --ref: the N positions the two files disagree on most, as ids
+          [--json]                            one object on stdout (the prose goes to stderr)
+          [--seq 262144]                      a longer corpus is scored as consecutive sequences of this length
+  niah    FILE --manifest CASES.tsv [--out DIR] [--max-tok N] [--pin-trunk 0|1]
+  paired  A.bin B.bin [--label-a X] [--label-b Y] [--json]
+# exit_code=0 

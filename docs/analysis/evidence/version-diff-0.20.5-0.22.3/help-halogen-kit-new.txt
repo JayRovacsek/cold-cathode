@@ -1,0 +1,15 @@
+# NEW image opt/halogen/bin/halogen-kit -- invocation: timeout 20 /home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/opt/halogen/bin/halogen-kit --help
+# cwd=/home/jay/dev/personal/cold-cathode, HOME redirected to scratch, no GPU/device access attempted
+halogen-kit: the toolkit's one entry, in the halogen-flash-server image. The `halogen` command on the host is its
+documented caller.
+
+    quant VERB ...     the quant kit: stock-map, plan, run, card
+    calibrate corpus   your text or request records -> the calibration corpus (the server's ids)
+    profile VERB ...   the routing profile: rows, build, report, export, compare (its count is the serving image's)
+    verify FILE ...    the measured cells of the quality card, on the static check's JSON
+    card show|write    a quality card read, or a static-only card written, from the static check's JSON
+    front-door         print the `halogen` front door (> halogen && chmod +x halogen)
+
+The steps that run the model (the servers, ppl, profile count) are the image's entrypoint's; halogen-kit runs none.
+`head` (the draft-head kit behind `halogen tune`) is not in this build: it has no native trainer yet.
+# exit_code=0 

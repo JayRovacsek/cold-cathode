@@ -1,0 +1,10 @@
+HALOGEN_ENCODE_PIPE
+HALOGEN_ENCODE_PIPE must be queue or lockstep
+HALOGEN_ENCODE_RMS
+HALOGEN_ENCODE_RMS must be a number in (0, 4]
+HALOGEN_ENCODE_SEAM
+HALOGEN_ENCODE_SEAM must be end or qtip
+HALOGEN_ENCODE_TIMELINE
+HALOGEN_ENCODE_VITERBI
+HALOGEN_ENCODE_VITERBI must be gpu, gpu-bx, bx or legacy
+HIP %s at %s:%d: %s

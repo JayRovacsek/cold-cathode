@@ -1,0 +1,177 @@
+# bins-info.txt -- binary identification across corpora
+# generated 2026-12-13T20:44:17Z (UTC), cold-cathode v0.20.5->v0.22.3 evidence run
+# Corpora:
+#   OLD  nix store output v0.20.5   /nix/store/lyvyw7njybryws0gizlvxpx337p33xnh-halogen-flash-server-0.20.5
+#   MID  nix store output v0.22.2   /nix/store/lc3h0bpl89mwc7jnrjxvmwwih4dirny0-halogen-flash-server-0.22.2   (adjacent-version triangulation only)
+#   NEWI shipped docker image v0.22.3 (ghcr peonist-ai/halogen-flash-server:0.22.3),
+#        extracted from /nix/store/5rk1kpzh7v8mlhxhykd51kpzvrxy2v2p-docker-image-halogen-flash-server-0.22.3.tar,
+#        latest-layer winner per path. The canonical v0.22.3 nix store output
+#        9xgndj9a1z3q036jvf9diamqy7wdp1g1 was reachable twice early in the run
+#        (see PROVENANCE.md) then went away; NEWI stands in for it -- flagged there.
+
+== [OLD] flash_serve
+path=/nix/store/lyvyw7njybryws0gizlvxpx337p33xnh-halogen-flash-server-0.20.5/bin/flash_serve
+size=36001201
+sha256=1308a17c9b8c1b2a8eee82a7888c1b1809e80fb935b428eb1a6cf573bd41d3bc
+notes=none (only .note.ABI-tag; no GNU build-id note)
+dyn_needs=6
+symbols=0 (stripped check: 0)
+== [MID] flash_serve
+path=/nix/store/lc3h0bpl89mwc7jnrjxvmwwih4dirny0-halogen-flash-server-0.22.2/bin/flash_serve
+size=120614840
+sha256=5e2da1de08eb9f18a35c40b2e4a5a1adfe1fe4e122b4cbed5dea5d322492c7cc
+notes=none (only .note.ABI-tag; no GNU build-id note)
+dyn_needs=6
+symbols=0 (stripped check: 0)
+== [NEWI] flash_serve
+path=/home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/usr/local/bin/flash_serve
+size=120589328
+sha256=c61a0c4725d760241ab4f144a1a22cda9abc9ef18ebddf3880c6ba5b5cc5d3dd
+notes=none (only .note.ABI-tag; no GNU build-id note)
+dyn_needs=6
+symbols=0 (stripped check: 0)
+
+== [OLD] halogen-tools
+path=/nix/store/lyvyw7njybryws0gizlvxpx337p33xnh-halogen-flash-server-0.20.5/bin/halogen-tools
+size=35564129
+sha256=c5733e5e3884e28ca322bba016d50229c9a28d8bacdb81c3495d39bd5d19c249
+notes=none (only .note.ABI-tag; no GNU build-id note)
+dyn_needs=6
+symbols=0 (stripped check: 0)
+== [MID] halogen-tools
+path=/nix/store/lc3h0bpl89mwc7jnrjxvmwwih4dirny0-halogen-flash-server-0.22.2/bin/halogen-tools
+size=120674536
+sha256=776b550e3cca88dc8429d7fa76b2ff9bc82824786933488ae6128de7c5a31a1f
+notes=none (only .note.ABI-tag; no GNU build-id note)
+dyn_needs=6
+symbols=0 (stripped check: 0)
+== [NEWI] halogen-tools
+path=/home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/usr/local/bin/halogen-tools
+size=120653912
+sha256=12da16b304a95e2f7dc8e6787de116b4d31771e8936118940d9a891d49bfdec5
+notes=none (only .note.ABI-tag; no GNU build-id note)
+dyn_needs=6
+symbols=0 (stripped check: 0)
+
+== [OLD] halogen-npu
+path=/nix/store/lyvyw7njybryws0gizlvxpx337p33xnh-halogen-flash-server-0.20.5/bin/halogen-npu
+size=4074889
+sha256=a4aeca6603f2cd01b154f985cdcc32152f8f6fb73fb430123591a05381fd2f00
+dyn_needs=5
+symbols=0 (stripped check: 0)
+== [MID] halogen-npu
+path=/nix/store/lc3h0bpl89mwc7jnrjxvmwwih4dirny0-halogen-flash-server-0.22.2/bin/halogen-npu
+size=4072928
+sha256=fee1c1d251b1b6073b9d3fc01c945565e23effee1418d9eb034316997cfed2b0
+dyn_needs=5
+symbols=0 (stripped check: 0)
+== [NEWI] halogen-npu
+path=/home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/usr/local/bin/halogen-npu
+size=4055504
+sha256=1cec502da84a877c75b48410ca5dda8a780c6a79e820efe604701ab3e6dc6b35
+dyn_needs=5
+symbols=0 (stripped check: 0)
+
+== [OLD] flash_serve-qwen4a3 : ABSENT
+== [MID] flash_serve-qwen4a3
+path=/nix/store/lc3h0bpl89mwc7jnrjxvmwwih4dirny0-halogen-flash-server-0.22.2/bin/flash_serve-qwen4a3
+size=130486200
+sha256=7931430adfa19ea4e730b8a57bd46795596ad0abd2ce323cfd09ac1ea1148f8d
+notes=none (only .note.ABI-tag; no GNU build-id note)
+dyn_needs=6
+symbols=0 (stripped check: 0)
+== [NEWI] flash_serve-qwen4a3
+path=/home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/usr/local/bin/flash_serve-qwen4a3
+size=130460944
+sha256=99d1efd1f46277835e39ccafe6833123f3d4d04e550a8ddd447cee0c4ee4ef4e
+notes=none (only .note.ABI-tag; no GNU build-id note)
+dyn_needs=6
+symbols=0 (stripped check: 0)
+
+== [OLD] halogen-tools-qwen4a3 : ABSENT
+== [MID] halogen-tools-qwen4a3
+path=/nix/store/lc3h0bpl89mwc7jnrjxvmwwih4dirny0-halogen-flash-server-0.22.2/bin/halogen-tools-qwen4a3
+size=130541800
+sha256=f49f255bd29e1160bee85c97a044c5667f0ddc5541d5729411b5b13bf20d1532
+notes=none (only .note.ABI-tag; no GNU build-id note)
+dyn_needs=6
+symbols=0 (stripped check: 0)
+== [NEWI] halogen-tools-qwen4a3
+path=/home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/usr/local/bin/halogen-tools-qwen4a3
+size=130519816
+sha256=8d185c7ae09f1adde95cd67cf03cf1cc9efd5a7546008e67e933cb93c747949a
+notes=none (only .note.ABI-tag; no GNU build-id note)
+dyn_needs=6
+symbols=0 (stripped check: 0)
+
+== [OLD] flash_serve-dense27 : ABSENT
+== [MID] flash_serve-dense27 : ABSENT
+== [NEWI] flash_serve-dense27
+path=/home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/usr/local/bin/flash_serve-dense27
+size=133498352
+sha256=9dd835b0e26a443836b4f3e66b0effcd360c8efe15795a65ccfc2bc17394e9e2
+notes=none (only .note.ABI-tag; no GNU build-id note)
+dyn_needs=6
+symbols=0 (stripped check: 0)
+
+== [OLD] halogen-tools-dense27 : ABSENT
+== [MID] halogen-tools-dense27 : ABSENT
+== [NEWI] halogen-tools-dense27
+path=/home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/usr/local/bin/halogen-tools-dense27
+size=133563848
+sha256=ee5ef81e2128ae7b1d569fdcd5e6f9afdec9699b3a0e0e6916a84e77e8a004e0
+notes=none (only .note.ABI-tag; no GNU build-id note)
+dyn_needs=6
+symbols=0 (stripped check: 0)
+
+== [OLD] halogen-healthcheck
+path=/nix/store/lyvyw7njybryws0gizlvxpx337p33xnh-halogen-flash-server-0.20.5/bin/halogen-healthcheck
+size=937
+sha256=e9d2f67c73823b90eea705608388f64df6d2fb4536db4c0de8801b22d4ac3db9
+file=a /nix/store/nnm9gdr70ihc6zc9298mzz8jpcgaciql-bash-5.3p20/bin/bash script text executable
+dyn_needs=0
+symbols=0 (stripped check: 0)
+== [MID] halogen-healthcheck
+path=/nix/store/lc3h0bpl89mwc7jnrjxvmwwih4dirny0-halogen-flash-server-0.22.2/bin/halogen-healthcheck
+size=1023
+sha256=9dc9b35b96f93f3e1fdbf61f01dfea220e7b63ed56eb804186f797f718bc8dbf
+file=a /nix/store/1cyiaq51190ixf0i9zs3rk4wqrfcxsvl-bash-5.3p20/bin/bash script text executable
+dyn_needs=0
+symbols=0 (stripped check: 0)
+== [NEWI] halogen-healthcheck
+path=/home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/usr/local/bin/halogen-healthcheck
+size=968
+sha256=2798ed21c40c7efc46698441d8b47cb002fab947e79754ff4688724fc5b65cab
+file=Bourne-Again shell script, ASCII text executable
+dyn_needs=0
+symbols=0 (stripped check: 0)
+
+== [OLD] tiny-agents : ABSENT
+== [MID] tiny-agents : ABSENT
+== [NEWI] tiny-agents
+path=/home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/usr/local/bin/tiny-agents
+size=240
+sha256=70f016dbdf651a245c2501a5fbaa3f28d23168580cdc25b04457018ab69bf941
+file=Python script, ASCII text executable
+dyn_needs=0
+symbols=0 (stripped check: 0)
+
+== [NEWI] halogen
+path=/home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/opt/halogen/bin/halogen
+size=1432048
+sha256=19fdb17b8f3e57bc60cddf64a06a285a921e046c7304f487a31121eb9b4f66f1
+dyn_needs=0
+symbols=0 (stripped check: 0)
+== [NEWI] halogen-encode
+path=/home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/opt/halogen/bin/halogen-encode
+size=2175424
+sha256=646649ca3d30939998f55275c8e17b20f5422d8cbbe6c426b8ca95f8f6fd0ac6
+notes=none (only .note.ABI-tag; no GNU build-id note)
+dyn_needs=5
+symbols=0 (stripped check: 0)
+== [NEWI] halogen-kit
+path=/home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/opt/halogen/bin/halogen-kit
+size=8529376
+sha256=da06c587c9509e76ca32ede001b6d160a8f8142b3c4b03f3219b4dff07d069bb
+dyn_needs=0
+symbols=0 (stripped check: 0)

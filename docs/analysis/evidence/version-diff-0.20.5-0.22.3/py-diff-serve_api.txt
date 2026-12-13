@@ -1,0 +1,1739 @@
+--- /nix/store/lyvyw7njybryws0gizlvxpx337p33xnh-halogen-flash-server-0.20.5/share/halogen/tools/serve_api.py	1970-01-01 10:00:01.000000000 +1000
++++ /home/jay/dev/personal/cold-cathode/.tmp/vdiff/win/halogen/tools/serve_api.py	2026-12-14 07:39:19.285328571 +1100
+@@ -44,6 +44,10 @@
+ STRICT_TOOLS = os.environ.get("HALOGEN_STRICT_TOOLS", "1").strip().lower() not in ("0", "false", "off", "no")
+ SSE_PROF = {"t": 0.0, "n": 0}
+ MODEL_ID = os.environ.get("HALOGEN_MODEL_ID", "halogen-qwen3.8-flash-next")
++try:
++    NATIVE_CTX = int(os.environ.get("HALOGEN_NATIVE_CTX") or 262144)
++except ValueError:
++    NATIVE_CTX = 262144
+ 
+ ERROR_TYPES = {400: "invalid_request_error", 401: "authentication_error",
+                403: "permission_error", 404: "not_found_error",
+@@ -426,7 +430,64 @@
+ 
+ _MODEL_NAMES_SAID = set()
+ 
++_ADAPTERS = {"names": [], "json": None, "json_read": False}
++_ADAPTER_REQ = contextvars.ContextVar("adapter_req", default=0)
++
++def adapters_json():
++    if not _ADAPTERS["json_read"]:
++        _ADAPTERS["json_read"] = True
++        path = os.environ.get("HALOGEN_ADAPTERS_INFO", "")
++        if path:
++            try:
++                with open(path) as f:
++                    j = json.load(f)
++                if not isinstance(j, dict):
++                    raise ValueError("not a JSON object")
++                _ADAPTERS["json"] = j
++            except Exception as e:
++                print(f"serve_api: adapters: {path} is not readable ({e}); /health and the 404s name no reasons",
++                      flush=True)
++    return _ADAPTERS["json"]
++
++def adapters_set(names):
++    _ADAPTERS["names"] = list(names or [])
++
++def adapter_id(name):
++    return MODEL_ID + ":" + name
++
++def adapter_resolve(name, names, refused=()):
++    if (not isinstance(name, str) or not name or name.lower() == MODEL_ID.lower()
++            or ":" not in name):
++        return ("base", 0, None)
++    pre, ad = name.rsplit(":", 1)
++    if pre.lower() != MODEL_ID.lower():
++        return ("base", 0, None)
++    if ad in names:
++        return ("adapter", names.index(ad) + 1, ad)
++    for r in refused:
++        if isinstance(r, dict) and r.get("name") == ad:
++            return ("refused", 0, f"The adapter `{ad}` was not loaded at start: {r.get('why')}")
++    have = ", ".join(adapter_id(n) for n in names)
++    return ("refused", 0, f"The adapter `{ad}` is not loaded here ("
++            + (f"loaded: {have}" if names else "no adapters are loaded") + ")")
++
++def model_echo():
++    k = _ADAPTER_REQ.get()
++    names = _ADAPTERS["names"]
++    return adapter_id(names[k - 1]) if 0 < k <= len(names) else MODEL_ID
++
+ def flash_model_refusal(name, npu):
++    _ADAPTER_REQ.set(0)
++    if isinstance(name, str) and ":" in name and name.lower() != MODEL_ID.lower() and \
++            name.rsplit(":", 1)[0].lower() == MODEL_ID.lower():
++        j = adapters_json() or {}
++        kind, k, v = adapter_resolve(name, _ADAPTERS["names"], j.get("refused") or ())
++        if kind == "adapter":
++            _ADAPTER_REQ.set(k)
++            return None
++        if kind == "refused":
++            print(f"serve_api: model `{name}` refused (404): {v}", flush=True)
++            return v
+     if not isinstance(name, str) or not name or name.lower() == MODEL_ID.lower():
+         return None
+     import npu_api
+@@ -485,6 +546,17 @@
+ 
+ API_KEYS = load_api_keys()
+ 
++def tenant_conflicts(keys, env=None):
++    env = os.environ if env is None else env
++    if len(keys) >= 2 and env.get("HALOGEN_COMPOSABLE_CONTEXT", "") == "1":
++        return ("serve_api: HALOGEN_COMPOSABLE_CONTEXT=1 shares its chunk store across every request, so it cannot "
++                f"keep {len(keys)} API keys apart; unset it, or serve one key")
++    return None
++
++_TC = tenant_conflicts(API_KEYS)
++if _TC:
++    raise SystemExit(_TC)
++
+ def presented_keys(headers):
+     out = []
+     xk = headers.get("x-api-key")
+@@ -496,23 +568,49 @@
+     return out
+ 
+ def api_key_ok(headers, keys):
+-    ok = False
++    return api_key_match(headers, keys) is not None
++
++def api_key_match(headers, keys):
++    hit = None
+     for got in presented_keys(headers):
+         g = got.encode("utf-8", "replace")
+         for k in keys:
+-            ok |= hmac.compare_digest(g, k.encode("ascii"))
+-    return ok
++            if hmac.compare_digest(g, k.encode("ascii")) and hit is None:
++                hit = k
++    return hit
++
++_TENANT_REQ = contextvars.ContextVar("tenant_req", default=0)
++_REC_IDS = contextvars.ContextVar("rec_ids", default=None)
++_TENANT_LABEL = b"halogen cache tenant v1"
++
++def tenant_of(key):
++    t = int.from_bytes(hmac.new(_TENANT_LABEL, key.encode("ascii"), hashlib.sha256).digest()[:8], "big")
++    return t or 1
++
++def tenant_name(name, tenant=None):
++    t = _TENANT_REQ.get() if tenant is None else tenant
++    return name if not t else f"{t:016x}/{name}"
++
++def tenant_owns(reg_name, tenant=None):
++    t = _TENANT_REQ.get() if tenant is None else tenant
++    if not t:
++        return reg_name if "/" not in reg_name else None
++    pre = f"{t:016x}/"
++    return reg_name[len(pre):] if reg_name.startswith(pre) else None
+ 
+ class ApiKeyGate:
+ 
+     def __init__(self, app, keys):
+         self.app, self.keys = app, keys
++        self.tenants = ({k: tenant_of(k) for k in keys} if len(keys) >= 2 else {})
+ 
+     async def __call__(self, scope, receive, send):
+         if (scope["type"] == "http" and scope["method"] != "OPTIONS"
+                 and scope["path"] not in AUTH_OPEN_PATHS):
+             headers = Headers(scope=scope)
+-            if not api_key_ok(headers, self.keys):
++            hit = api_key_match(headers, self.keys)
++            _TENANT_REQ.set(self.tenants.get(hit, 0) if hit is not None else 0)
++            if hit is None:
+                 msg = ("invalid API key" if presented_keys(headers) else
+                        "an API key is required: send `Authorization: Bearer "
+                        "<key>` or `x-api-key: <key>`")
+@@ -530,6 +628,9 @@
+         app.add_middleware(ApiKeyGate, keys=keys)
+         print("serve_api: an API key is required on every route but /health "
+               f"({len(keys)} key{'s' if len(keys) > 1 else ''})", flush=True)
++        if len(keys) >= 2:
++            print("serve_api: the prompt cache, kept replies and their names are kept apart per key "
++                  f"({len(keys)} keys)", flush=True)
+ 
+ OPENER = "<|im_start|>"
+ REUSE_ON = os.environ.get("HALOGEN_TOKENIZE_REUSE", "1").strip().lower() not in ("0", "off", "false", "no")
+@@ -1011,6 +1112,19 @@
+                 out.append({"role": "user", "content": parts})
+         elif role == "assistant":
+             reasoning, texts, calls = [], [], []
++
++            def flush():
++                nonlocal reasoning, texts, calls
++                msg = {"role": "assistant", "content": "\n\n".join(texts)}
++                reasoning = [r for r in reasoning if r]
++                if reasoning:
++                    msg["reasoning_content"] = "\n\n".join(reasoning)
++                if calls:
++                    msg["tool_calls"] = calls
++                out.append(msg)
++                reasoning, texts, calls = [], [], []
++
++            flushed = False
+             for b in blocks:
+                 t = b.get("type")
+                 if t == "thinking":
+@@ -1021,24 +1135,25 @@
+                     continue
+                 elif t == "text":
+                     texts.append(b.get("text") or "")
+-                elif t == "tool_use":
++                elif t in ("tool_use", "server_tool_use"):
+                     calls.append({"id": b.get("id") or "", "type": "function",
+                                   "function": {
+                                       "name": b.get("name") or "",
+                                       "arguments": json.dumps(
+                                           b.get("input") or {},
+                                           ensure_ascii=False)}})
++                elif t == "web_search_tool_result":
++                    flush()
++                    flushed = True
++                    out.append({"role": "tool",
++                                "tool_call_id": b.get("tool_use_id") or "",
++                                "content": ws_result_block_text(b)})
+                 else:
+                     raise ValueError("%s: content block type %r is not "
+                                      "supported in an assistant turn"
+                                      % (where, t))
+-            msg = {"role": "assistant", "content": "\n\n".join(texts)}
+-            reasoning = [r for r in reasoning if r]
+-            if reasoning:
+-                msg["reasoning_content"] = "\n\n".join(reasoning)
+-            if calls:
+-                msg["tool_calls"] = calls
+-            out.append(msg)
++            if not flushed or reasoning or texts or calls:
++                flush()
+         else:
+             raise ValueError("%s has role %r; the Messages API takes user, "
+                              "assistant and system" % (where, role))
+@@ -1199,6 +1314,354 @@
+         return {}
+     return out
+ 
++def messages_server_tool_refusal(tools, messages, search_url=None):
++    if search_url:
++        return None
++    try:
++        chat_tools, dropped, _ = messages_tools(tools)
++        if not any(str(d).startswith("web_search_") for d in dropped):
++            return None
++        chat_tools, _ = with_added_tools(chat_tools, set(), messages)
++    except (ValueError, TypeError, AttributeError, KeyError):
++        return None
++    if chat_tools:
++        return None
++    return ("tools: web_search is a server tool, and this server runs no web search. The request has no "
++            "other tool, so it cannot be answered from a search; use a search tool of the client's own "
++            "(in Claude Code, a search MCP server) instead of the built-in web search")
++
++WEB_SEARCH_URL = (os.environ.get("HALOGEN_WEB_SEARCH_URL") or "").strip().rstrip("/")
++WS_TIMEOUT_S = 15.0
++WS_DEFAULT_USES = 5
++WS_QUERY_MAX = 400
++WS_SNIPPET_MAX = 500
++WS_TITLE_MAX = 200
++WS_RESULTS_MAX = 5
++WS_READ_MAX = 4 << 20
++WS_DESCRIPTION = "Search the web. Returns numbered results with title, URL, date and snippet."
++WS_ERROR_TEXT = {
++    "unavailable": "The web search service did not return results. Answer with what you know and say that the search was not available.",
++    "too_many_requests": "The web search service is rate limiting requests. Answer with what you know and say that the search was not available.",
++    "invalid_tool_input": "The search query was empty. Give a non-empty query or answer with what you have.",
++    "query_too_long": "The search query was too long (over %d characters). Use a shorter query or answer with what you have." % WS_QUERY_MAX,
++    "max_uses_exceeded": "No more web searches are allowed in this request. Answer with what you have.",
++}
++
++def ws_is_search_tool(t):
++    return isinstance(t, dict) and str(t.get("type") or "").startswith("web_search_")
++
++def ws_config(tools):
++    for t in tools or []:
++        if ws_is_search_tool(t):
++            mu = t.get("max_uses")
++            mu = mu if isinstance(mu, int) and not isinstance(mu, bool) and mu >= 0 else WS_DEFAULT_USES
++            dom = lambda k: [d for d in (t.get(k) or []) if isinstance(d, str) and d.strip()]
++            return {"name": t.get("name") or "web_search", "max_uses": mu,
++                    "allowed": dom("allowed_domains"), "blocked": dom("blocked_domains")}
++    return None
++
++def ws_map_tools(tools):
++    out = []
++    for t in tools or []:
++        if ws_is_search_tool(t):
++            out.append({"name": t.get("name") or "web_search", "description": WS_DESCRIPTION,
++                        "input_schema": {"type": "object", "properties": {"query": {"type": "string"}},
++                                         "required": ["query"]}})
++        else:
++            out.append(t)
++    return out
++
++def _ws_domain(d):
++    d = d.strip().lower()
++    d = d.split("://", 1)[-1].split("/", 1)[0]
++    return d
++
++def ws_host_ok(url, allowed, blocked):
++    if not isinstance(url, str):
++        return False
++    import urllib.parse as up
++    try:
++        sp = up.urlsplit(url.strip())
++        host = (sp.hostname or "").lower()
++    except ValueError:
++        return False
++    if not sp.netloc or not host:
++        return False
++    def hit(ds):
++        return any(host == _ws_domain(d) or host.endswith("." + _ws_domain(d)) for d in ds)
++    if allowed and not hit(allowed):
++        return False
++    return not (blocked and hit(blocked))
++
++def ws_search(query, allowed, blocked):
++    import urllib.error as ue
++    import urllib.parse as up
++    import urllib.request as ur
++    q = query.strip() if isinstance(query, str) else ""
++    if not q:
++        return "err", "invalid_tool_input"
++    if len(q) > WS_QUERY_MAX:
++        return "err", "query_too_long"
++    if allowed:
++        q += " (" + " OR ".join("site:" + _ws_domain(d) for d in allowed) + ")"
++    for d in blocked or []:
++        q += " -site:" + _ws_domain(d)
++    url = WEB_SEARCH_URL + "/search?" + up.urlencode({"q": q, "format": "json"})
++    try:
++        req = ur.Request(url, headers={"User-Agent": "halogen-web-search", "Accept": "application/json"})
++        with ur.urlopen(req, timeout=WS_TIMEOUT_S) as r:
++            data = json.loads(r.read(WS_READ_MAX))
++    except ue.HTTPError as e:
++        return "err", "too_many_requests" if e.code == 429 else "unavailable"
++    except (OSError, ValueError, ue.URLError):
++        return "err", "unavailable"
++    if not isinstance(data, dict):
++        return "err", "unavailable"
++    raw = data.get("results")
++    raw = raw if isinstance(raw, list) else []
++    out = []
++    for r in raw:
++        if not isinstance(r, dict) or not ws_host_ok(r.get("url"), allowed, blocked):
++            continue
++        sn = r.get("content") if isinstance(r.get("content"), str) else ""
++        dt = r.get("publishedDate")
++        out.append({"title": str(r.get("title") or r["url"])[:WS_TITLE_MAX], "url": r["url"].strip(),
++                    "snippet": sn[:WS_SNIPPET_MAX], "date": dt if isinstance(dt, str) and dt else None})
++        if len(out) >= WS_RESULTS_MAX:
++            break
++    if not out and data.get("unresponsive_engines"):
++        return "err", "unavailable"
++    return "ok", out
++
++def ws_text(results):
++    if not results:
++        return "No results."
++    parts = []
++    for i, r in enumerate(results, 1):
++        lines = ["[%d] %s" % (i, r["title"]), r["url"]]
++        if r.get("date"):
++            lines.append(r["date"])
++        if r.get("snippet"):
++            lines.append(r["snippet"])
++        parts.append("\n".join(lines))
++    return "\n\n".join(parts)
++
++def ws_error_text(code):
++    return WS_ERROR_TEXT.get(code, WS_ERROR_TEXT["unavailable"])
++
++def ws_encode(r):
++    return base64.b64encode(json.dumps({"t": r["title"], "u": r["url"], "s": r.get("snippet") or "",
++                                        "d": r.get("date")}, ensure_ascii=False).encode()).decode()
++
++def ws_decode(block):
++    try:
++        d = json.loads(base64.b64decode(block.get("encrypted_content") or "", validate=True))
++        if isinstance(d, dict) and isinstance(d.get("u"), str):
++            return {"title": str(d.get("t") or d["u"]), "url": d["u"], "snippet": str(d.get("s") or ""),
++                    "date": d.get("d") if isinstance(d.get("d"), str) else None}
++    except (ValueError, binascii.Error, TypeError):
++        pass
++    return {"title": str(block.get("title") or block.get("url") or ""), "url": str(block.get("url") or ""),
++            "snippet": "", "date": block.get("page_age") if isinstance(block.get("page_age"), str) else None}
++
++def ws_result_block_text(block):
++    c = block.get("content")
++    if isinstance(c, dict):
++        return ws_error_text(str(c.get("error_code") or "unavailable"))
++    return ws_text([ws_decode(b) for b in (c or []) if isinstance(b, dict)])
++
++def ws_result_blocks(results):
++    return [{"type": "web_search_result", "title": r["title"], "url": r["url"],
++             "encrypted_content": ws_encode(r), "page_age": r.get("date")} for r in results]
++
++class _WsPassFailed(Exception):
++    def __init__(self, res):
++        super().__init__("pass failed")
++        self.res = res
++
++def _ws_body(res):
++    if isinstance(res, dict):
++        return res
++    if isinstance(res, JSONResponse) and res.status_code == 200:
++        return json.loads(res.body)
++    raise _WsPassFailed(res)
++
++async def _ws_run(req, http_request, run_pass, emit):
++    cfg = ws_config(req.tools)
++    name, tools = cfg["name"], ws_map_tools(req.tools)
++    msgs, tc = list(req.messages), req.tool_choice
++    ran, passes, out_tokens, meta = 0, 0, 0, {}
++    usage = {"input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 0,
++             "cache_creation_input_tokens": 0}
++
++    def done(stop, seq=None):
++        u = dict(usage, server_tool_use={"web_search_requests": ran})
++        emit(("done", {"id": meta.get("id") or "msg_" + uuid.uuid4().hex[:24],
++                       "model": meta.get("model") or req.model or "", "stop_reason": stop,
++                       "stop_sequence": seq, "usage": u}))
++
++    async def search(call):
++        nonlocal ran
++        inp = call.get("input") if isinstance(call.get("input"), dict) else {}
++        q = inp.get("query") if isinstance(inp.get("query"), str) else ""
++        sid = "srvtoolu_" + uuid.uuid4().hex[:24]
++        use = {"type": "server_tool_use", "id": sid, "name": name, "input": {"query": q}}
++        t0 = time.time()
++        if ran >= cfg["max_uses"]:
++            kind, val = "err", "max_uses_exceeded"
++        else:
++            kind, val = await asyncio.to_thread(ws_search, q, cfg["allowed"], cfg["blocked"])
++            if not (kind == "err" and val in ("invalid_tool_input", "query_too_long")):
++                ran += 1
++        what = ("%d results" % len(val)) if kind == "ok" else val
++        print("serve_api: web search: %s in %.1fs%s" % (what, time.time() - t0,
++              (" (query: %s)" % q[:200]) if FE_TRACE else ""), flush=True)
++        if kind == "ok":
++            blk = {"type": "web_search_tool_result", "tool_use_id": sid, "content": ws_result_blocks(val)}
++            text = ws_text(val)
++        else:
++            blk = {"type": "web_search_tool_result", "tool_use_id": sid,
++                   "content": {"type": "web_search_tool_result_error", "error_code": val}}
++            text = ws_error_text(val)
++        emit(("block", use))
++        emit(("block", blk))
++        return {"type": "tool_result", "tool_use_id": call.get("id") or "", "content": text,
++                "is_error": kind != "ok"}
++
++    while True:
++        passes += 1
++        req2 = req.model_copy(update={"stream": False, "tools": tools, "messages": msgs, "tool_choice": tc,
++                                      "max_tokens": max(1, req.max_tokens - out_tokens)})
++        body = _ws_body(await run_pass(req2, http_request))
++        meta = meta or {"id": body.get("id"), "model": body.get("model")}
++        u = body.get("usage") or {}
++        for k in usage:
++            usage[k] += int(u.get(k) or 0)
++        out_tokens += int(u.get("output_tokens") or 0)
++        content = [b for b in body.get("content") or [] if isinstance(b, dict)]
++        stop, seq = body.get("stop_reason"), body.get("stop_sequence")
++        calls = [b for b in content if b.get("type") == "tool_use" and b.get("name") == name]
++        client = [b for b in content if b.get("type") == "tool_use" and b.get("name") != name]
++        if not calls or stop == "max_tokens" or passes > cfg["max_uses"] + 3:
++            for b in content:
++                if not any(b is c for c in calls):
++                    emit(("block", b))
++            done("end_turn" if calls and stop == "tool_use" and not client else stop, seq)
++            return
++        results = []
++        for b in content:
++            if any(b is c for c in calls):
++                results.append(await search(b))
++            else:
++                emit(("block", b))
++        if client:
++            done(stop, seq)
++            return
++        if out_tokens >= req.max_tokens:
++            done("max_tokens")
++            return
++        msgs = msgs + [{"role": "assistant", "content": content}, {"role": "user", "content": results}]
++        if isinstance(tc, dict) and (tc.get("type") == "any" or (tc.get("type") == "tool" and tc.get("name") == name)):
++            tc = {"type": "auto"}
++
++def _ws_block_events(i, b):
++    def ev(kind, **body):
++        return "event: %s\ndata: %s\n\n" % (kind, json.dumps(dict({"type": kind}, **body)))
++    t = b.get("type")
++    if t == "thinking":
++        out = [ev("content_block_start", index=i, content_block={"type": "thinking", "thinking": ""})]
++        if b.get("thinking"):
++            out.append(ev("content_block_delta", index=i, delta={"type": "thinking_delta", "thinking": b["thinking"]}))
++        out.append(ev("content_block_delta", index=i, delta={"type": "signature_delta",
++                                                             "signature": b.get("signature") or ""}))
++    elif t == "text":
++        out = [ev("content_block_start", index=i, content_block={"type": "text", "text": ""})]
++        if b.get("text"):
++            out.append(ev("content_block_delta", index=i, delta={"type": "text_delta", "text": b["text"]}))
++    elif t in ("tool_use", "server_tool_use"):
++        out = [ev("content_block_start", index=i, content_block={"type": t, "id": b.get("id"), "name": b.get("name"),
++                                                                  "input": {}}),
++               ev("content_block_delta", index=i, delta={"type": "input_json_delta",
++                                                         "partial_json": json.dumps(b.get("input") or {})})]
++    else:
++        out = [ev("content_block_start", index=i, content_block=b)]
++    out.append(ev("content_block_stop", index=i))
++    return out
++
++async def web_search_messages(req, http_request, run_pass):
++    if not req.stream:
++        events = []
++        try:
++            await _ws_run(req, http_request, run_pass, events.append)
++        except _WsPassFailed as e:
++            return e.res
++        fin = next(v for k, v in events if k == "done")
++        return JSONResponse(dict({"type": "message", "role": "assistant"}, **{
++            "id": fin["id"], "model": fin["model"],
++            "content": [v for k, v in events if k == "block"],
++            "stop_reason": fin["stop_reason"], "stop_sequence": fin["stop_sequence"], "usage": fin["usage"]}))
++    q = asyncio.Queue()
++    ping_s = min(5.0, SSE_KEEPALIVE_S) if SSE_KEEPALIVE_S > 0 else 5.0
++
++    async def runner():
++        try:
++            await _ws_run(req, http_request, run_pass, q.put_nowait)
++        except BaseException as e:
++            q.put_nowait(("fail", e))
++            if isinstance(e, asyncio.CancelledError):
++                raise
++        else:
++            q.put_nowait(("end", None))
++
++    task = asyncio.create_task(runner())
++
++    def ev(kind, **body):
++        return "event: %s\ndata: %s\n\n" % (kind, json.dumps(dict({"type": kind}, **body)))
++
++    async def body():
++        mid = "msg_" + uuid.uuid4().hex[:24]
++        try:
++            yield ev("message_start", message={
++                "id": mid, "type": "message", "role": "assistant", "model": req.model or "",
++                "content": [], "stop_reason": None, "stop_sequence": None,
++                "usage": {"input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 0,
++                          "cache_creation_input_tokens": 0}})
++            idx, fin = 0, None
++            while True:
++                try:
++                    kind, v = await asyncio.wait_for(q.get(), ping_s)
++                except asyncio.TimeoutError:
++                    yield 'event: ping\ndata: {"type": "ping"}\n\n'
++                    continue
++                if kind == "block":
++                    for s in _ws_block_events(idx, v):
++                        yield s
++                    idx += 1
++                elif kind == "done":
++                    fin = v
++                elif kind == "end":
++                    break
++                else:
++                    if isinstance(v, _WsPassFailed):
++                        try:
++                            err = json.loads(v.res.body)["error"]
++                        except Exception:
++                            err = anth_error_obj(500, "the generation failed")
++                    elif isinstance(v, HTTPException):
++                        err = anth_error_obj(v.status_code, str(v.detail))
++                    else:
++                        err = anth_error_obj(500, "the generation failed")
++                    yield ev("error", error=err)
++                    return
++            yield ev("message_delta", delta={"stop_reason": fin["stop_reason"],
++                                             "stop_sequence": fin["stop_sequence"]}, usage=fin["usage"])
++            yield ev("message_stop")
++        finally:
++            if not task.done():
++                task.cancel()
++
++    return StreamingResponse(body(), media_type="text/event-stream")
++
+ def messages_tool_choice(tc):
+     if not isinstance(tc, dict):
+         return None, None
+@@ -1703,10 +2166,17 @@
+             ]
+         rows += list(extra)
+         out = []
++        said_ad = False
+         for kind, name, help_, value in rows:
+             base = name.split("{", 1)[0]
+-            out.append("# HELP %s %s" % (base, help_))
+-            out.append("# TYPE %s %s" % (base, kind))
++            if base == "halogen:adapter_requests_total":
++                if not said_ad:
++                    out.append("# HELP %s %s" % (base, help_))
++                    out.append("# TYPE %s %s" % (base, kind))
++                    said_ad = True
++            else:
++                out.append("# HELP %s %s" % (base, help_))
++                out.append("# TYPE %s %s" % (base, kind))
+             out.append("%s %s" % (name, ("%d" % value) if isinstance(value, int) else ("%.10g" % value)))
+         return "\n".join(out) + "\n"
+ 
+@@ -1810,6 +2280,7 @@
+         self.fallback_ctx = 0
+         self.tokenizer = None
+         self.metrics = Metrics()
++        self.adapter_requests = {}
+         self.reserved = {}
+         self.pool_used = 0
+         self.pool_positions = 0
+@@ -1874,6 +2345,7 @@
+     async def _apply_info(self):
+         if self.info.get("grammar"):
+             await self._send_vocab()
++        adapters_set(self.info.get("adapters"))
+         n = max(1, int(self.info.get("kv_slots", 1)))
+         if n != self.n_slots or self.slots is None:
+             self.n_slots = n
+@@ -2188,6 +2660,9 @@
+                 "masks_images": len(p) >= 32 and p[31] == "1",
+                 "nocall": len(p) >= 33 and p[32] == "1",
+                 "noseed": len(p) >= 34 and p[33] == "1",
++                "adapters": ([n for n in p[35].split(",") if n]
++                             if len(p) >= 36 and p[34].isdigit() and int(p[34]) > 0 and p[35] != "-" else []),
++                "tenant": len(p) >= 37 and p[36] == "1",
+                 }
+ 
+     async def _ensure(self):
+@@ -2362,8 +2837,16 @@
+                        after=None, escape=(), think=None, seg=None,
+                        snap3=0, guard=None, ctl=None, keep=None,
+                        progress=None, agent=False, no_store=False,
+-                       tools=None, keep_end=False, nocall=None):
++                       tools=None, keep_end=False, nocall=None, adapter=None):
+         await self._ensure()
++        ad = adapter if adapter is not None else _ADAPTER_REQ.get()
++        ad = ad if (isinstance(ad, int) and ad > 0 and ad <= len(self.info.get("adapters") or ())) else 0
++        if ad:
++            an = self.info["adapters"][ad - 1]
++            self.adapter_requests[an] = self.adapter_requests.get(an, 0) + 1
++        tn = _TENANT_REQ.get() if self.info.get("tenant") else 0
++        if _TENANT_REQ.get() and not tn and self.info.get("cache_mb", 0) > 0:
++            raise RuntimeError("this engine cannot keep several API keys' prompt caches apart (no TENANT in INFO)")
+         self.req += 1
+         req = self.req
+         if ctl is not None:
+@@ -2376,8 +2859,7 @@
+         vt = getattr(self, "tokenizer", None)
+         if PLD_VIEW and vt is not None and sample is None and drafter != 0 and self.info.get("pld_n"):
+             if getattr(self, "view_ids", None) is None:
+-                self.view_ids = (vt.convert_tokens_to_ids("<tool_response>"),
+-                                 vt.convert_tokens_to_ids("</tool_response>"))
++                self.view_ids = view_markers(vt)
+             look = await asyncio.to_thread(lookup_view, vt, ids, *self.view_ids)
+         line = (f"GEN {req} {max_tokens} {len(eos)} "
+                 + (" ".join(str(e) for e in eos) + " " if eos else "")
+@@ -2421,11 +2903,20 @@
+                 + (" NOSTORE" if no_store else "")
+                 + (" NOSEED" if sample and not getattr(sample, "seeded", True)
+                    and self.info.get("noseed") else "")
++                + (f" ADAPTER {ad}" if ad else "")
++                + (f" TENANT {tn:016x}" if tn else "")
+                 + (f" KEEP {int(keep)}" if keep else "")
+                 + (" KEEPEND" if keep and keep_end and self.info.get("keep_end") else "")
+                 + "\n")
++        rec_seg = None
++        rec_ids = _REC_IDS.get()
++        if rec_ids is not None:
++            rec_seg = {"p": [int(x) for x in ids], "r": []}
++            rec_ids.append(rec_seg)
+         if self.n_slots > 1:
+             async for item in self._gen_batched(req, line, ctl, progress):
++                if rec_seg is not None and item[0] is not None and item[1] is None:
++                    rec_seg["r"].append(item[0])
+                 yield item
+             return
+         fe_mark("req", req)
+@@ -2492,6 +2983,8 @@
+                 first = False
+                 if cancel_at is not None:
+                     continue
++                if rec_seg is not None:
++                    rec_seg["r"].append(int(parts[2]))
+                 yield (int(parts[2]), None, t_line_logprob(parts))
+             elif parts[0] == "D" and int(parts[1]) == req:
+                 self.active = None
+@@ -2854,10 +3347,28 @@
+ THINK_CLOSE_MAX = 512
+ EFFORT_NONE = "none"
+ EFFORT_VALUES = list(EFFORT_MAP) + [EFFORT_NONE]
++_EFFORT_RANK = {"minimal": 1, "low": 2, "medium": 3, "high": 4, "xhigh": 5, "max": 6}
++
++def effort_map_for(levels):
++    levels = [e for e in levels if e in _EFFORT_RANK]
++    if not levels:
++        return dict(EFFORT_MAP)
++    out = {}
++    for v in EFFORT_MAP:
++        r = _EFFORT_RANK[v]
++        out[v] = v if v in levels else min(
++            levels, key=lambda e: (abs(_EFFORT_RANK[e] - r), -_EFFORT_RANK[e]))
++    return out
++
++def effort_values():
++    return EFFORT_VALUES + (["off"] if TFMT["effort_off"] else [])
+ 
+ def effort_is_none(req):
+     e = getattr(req, "reasoning_effort", None)
+-    return isinstance(e, str) and e.strip().lower() == EFFORT_NONE
++    if not isinstance(e, str):
++        return False
++    e = e.strip().lower()
++    return e == EFFORT_NONE or (e == "off" and TFMT["effort_off"])
+ 
+ def thinking_on(req):
+     if effort_is_none(req):
+@@ -2913,6 +3424,7 @@
+                                     float),
+     "frequency_penalty": _env_number("HALOGEN_FREQUENCY_PENALTY", -2.0, 2.0,
+                                      float),
++    "think_presence_penalty": _env_number("HALOGEN_THINK_PRESENCE_PENALTY", -2.0, 2.0, float),
+     "repetition_penalty": _env_number("HALOGEN_REPETITION_PENALTY", 0.0,
+                                       float("inf"), float),
+     "reasoning_effort": _env_effort("HALOGEN_REASONING_EFFORT"),
+@@ -2920,6 +3432,8 @@
+     "max_thinking_tokens": _env_number("HALOGEN_MAX_THINKING_TOKENS", 1, 1 << 30, int),
+     "thinking_answer_room": _env_number("HALOGEN_THINKING_ANSWER_ROOM", 0, 1 << 30, int),
+ }
++_DEFAULT_EFFORT_RAW = ((os.environ.get("HALOGEN_REASONING_EFFORT") or "").strip().lower()
++                       if DEFAULTS["reasoning_effort"] is not None else None)
+ 
+ def answer_room(max_tokens):
+     r = DEFAULTS["thinking_answer_room"]
+@@ -2932,6 +3446,8 @@
+ ANSWER_GUARD = _env_bool("HALOGEN_ANSWER_GUARD") is not False
+ 
+ TOOL_NONE_MASK = _env_bool("HALOGEN_TOOL_NONE_MASK") is not False
++
++TURN_CUT_ANSWER = _env_bool("HALOGEN_TURN_CUT_ANSWER") is not False
+ FORK_UNMATCHED_RELEASE = _env_bool("HALOGEN_FORK_UNMATCHED_RELEASE") is not False
+ 
+ PLD_VIEW = _env_bool("HALOGEN_PLD_VIEW") is not False
+@@ -2971,21 +3487,56 @@
+         segs.append(body)
+     return segs
+ 
++def view_markers(tok):
++    builtin = ((tok.convert_tokens_to_ids("<tool_response>"),), tok.convert_tokens_to_ids("</tool_response>"))
++    if not isinstance(getattr(tok, "chat_template", None), str):
++        return builtin
++    bos = "<|im_start|>"
++    try:
++        text = tok.apply_chat_template(
++            [{"role": "user", "content": "Read /a."},
++             {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {
++                 "name": "read_file", "arguments": {"path": "/a"}}}]},
++             {"role": "tool", "tool_call_id": "c1", "content": _FMT_R}],
++            tokenize=False, add_generation_prompt=True, tools=[_TC_TOOL])
++        k = text.find(_FMT_R)
++        head, tail = text[:k], text[k + len(_FMT_R):]
++        t = head.rfind(bos)
++        role = head[t + len(bos):]
++        if (k < 0 or t < 0 or head.rstrip("\n").endswith("<tool_response>")
++                or not role.endswith("\n") or not role.strip() or len(role.split()) != 1
++                or role.strip() in ("user", "assistant", "system")
++                or not tail.lstrip("\n").startswith(EOM)):
++            return builtin
++        opener = tuple(tok(bos + role.strip(), add_special_tokens=False)["input_ids"])
++        start, end = tok.convert_tokens_to_ids(bos), tok.convert_tokens_to_ids(EOM)
++        if len(opener) < 2 or opener[0] != start or start in opener[1:] or not isinstance(end, int) or end in opener:
++            return builtin
++        return opener, end
++    except Exception:
++        return builtin
++
+ def lookup_view(tok, ids, open_id, close_id):
++    opener = tuple(open_id) if isinstance(open_id, (tuple, list)) else (open_id,)
++    first, more, m = opener[0], opener[1:], len(opener)
+     out, i, n = [], 0, len(ids)
+     while i < n:
+         try:
+-            i = ids.index(open_id, i)
++            i = ids.index(first, i)
+         except ValueError:
+             break
++        if more and tuple(ids[i + 1:i + m]) != more:
++            i += 1
++            continue
++        s = i + m
+         try:
+-            j = ids.index(close_id, i + 1)
++            j = ids.index(close_id, s)
+         except ValueError:
+             j = n
+-        key = hash(tuple(ids[i + 1:j]))
++        key = hash(tuple(ids[s:j]))
+         got = _VIEW_CACHE.get(key)
+         if got is None:
+-            text = tok.decode(ids[i + 1:j], skip_special_tokens=False, clean_up_tokenization_spaces=False)
++            text = tok.decode(ids[s:j], skip_special_tokens=False, clean_up_tokenization_spaces=False)
+             parts = []
+             for seg in view_segments(text):
+                 if parts:
+@@ -3008,6 +3559,85 @@
+ TEMPLATE_UNCHECKED = _env_bool("HALOGEN_TEMPLATE_UNCHECKED") is True
+ THINK_EMPTY_BLOCK = "<think>\n\n</think>"
+ 
++QWEN3_FORMAT = {"pre_close": "\n", "post_close": "\n\n", "call_sep": "\n\n",
++                "levels": ("low", "medium", "xhigh"), "effort_off": False,
++                "default": "xhigh", "source": "built-in"}
++TFMT = dict(QWEN3_FORMAT, map=dict(EFFORT_MAP))
++_FMT_R, _FMT_C = "Rhgnfmtzq", "Chgnfmtzq"
++_FMT_EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max", "off")
++
++def _fmt_ws(s):
++    return isinstance(s, str) and all(ch in " \t\n" for ch in s)
++
++def template_format(tok):
++    def fallback(why):
++        return dict(QWEN3_FORMAT, map=dict(EFFORT_MAP), source=f"built-in ({why})")
++
++    if not isinstance(getattr(tok, "chat_template", None), str):
++        return fallback("no chat template")
++
++    def render(msgs, gen, **kw):
++        return tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=gen, **kw)
++    user = {"role": "user", "content": "Read /a."}
++    turn = {"role": "assistant", "content": _FMT_C, "reasoning_content": _FMT_R,
++            "tool_calls": [{"id": "c1", "type": "function", "function": {
++                "name": "read_file", "arguments": {"path": "/a"}}}]}
++    try:
++        text = render([user, turn], False, tools=[_TC_TOOL])
++    except Exception as e:
++        return fallback(f"the template raised {type(e).__name__} on an assistant turn")
++    r, c = text.find(_FMT_R), text.find(_FMT_C)
++    if r < 0 or c < r:
++        return fallback("the template does not render a turn's reasoning before its content")
++    between = text[r + len(_FMT_R):c]
++    if between.count("</think>") != 1:
++        return fallback("no single </think> between a turn's reasoning and its content")
++    pre, post = between.split("</think>")
++    k = text.find("<tool_call>", c + len(_FMT_C))
++    sep = text[c + len(_FMT_C):k] if k >= 0 else None
++    if not (_fmt_ws(pre) and _fmt_ws(post) and _fmt_ws(sep)):
++        return fallback("the text around </think> or before <tool_call> is not whitespace")
++    took = {}
++    for e in _FMT_EFFORTS:
++        try:
++            took[e] = render([user], True, reasoning_effort=e)
++        except Exception:
++            pass
++    levels = tuple(e for e in _FMT_EFFORTS if e in took and e != "off")
++    default = QWEN3_FORMAT["default"]
++    if not levels or len({took[e] for e in levels}) < 2:
++        levels = QWEN3_FORMAT["levels"]
++    else:
++        try:
++            plain = render([user], True)
++            default = next((e for e in levels if took[e] == plain), default)
++        except Exception:
++            pass
++    gen_off = took.get("off")
++    effort_off = gen_off is not None and "</think>" in gen_off[gen_off.rfind("<think>"):]
++    return {"pre_close": pre, "post_close": post, "call_sep": sep, "levels": levels,
++            "effort_off": effort_off, "default": default, "map": effort_map_for(levels),
++            "source": "template"}
++
++def template_format_setup(tok):
++    global TFMT
++    TFMT = template_format(tok)
++    if _DEFAULT_EFFORT_RAW is not None:
++        DEFAULTS["reasoning_effort"] = TFMT["map"][_DEFAULT_EFFORT_RAW]
++    if any(TFMT[k] != QWEN3_FORMAT[k] for k in ("pre_close", "post_close", "call_sep",
++                                                 "levels", "effort_off", "default")):
++        print(f"serve_api: chat format from the template: think close "
++              f"{TFMT['pre_close'] + '</think>' + TFMT['post_close']!r}, before a call "
++              f"{TFMT['call_sep']!r}, efforts {'|'.join(TFMT['levels'])}"
++              + ("|off" if TFMT["effort_off"] else "") + f" (default {TFMT['default']})",
++              flush=True)
++    return TFMT
++
++def thinking_off_kw(kw):
++    kw["enable_thinking"] = False
++    kw.pop("reasoning_effort", None)
++    return kw
++
+ def chat_template_override():
+     path = (os.environ.get("HALOGEN_CHAT_TEMPLATE") or "").strip()
+     if not path:
+@@ -3173,12 +3803,29 @@
+     global NATIVE_SPLIT_STATE
+     ov = chat_template_override()
+     from transformers import AutoTokenizer
+-    tok = AutoTokenizer.from_pretrained(where)
+-    NATIVE_SPLIT_STATE = native_split(tok, where)
++    src = tokenizer_dir(where)
++    tok = AutoTokenizer.from_pretrained(src)
++    NATIVE_SPLIT_STATE = native_split(tok, src)
++    if src != where:
++        root = os.path.join(str(where), "chat_template.jinja")
++        took = ""
++        if ov is None and os.path.isfile(root):
++            with open(root, encoding="utf-8") as f:
++                tok.chat_template = f.read()
++            took = ", its chat template from the top folder"
++        NATIVE_SPLIT_STATE += f"; the tokenizer from {src}{took}"
+     if ov is not None:
+         tok.chat_template = ov[1]
+     return tok
+ 
++def tokenizer_dir(where):
++    w = str(where)
++    if os.path.isdir(w) and not os.path.isfile(os.path.join(w, "tokenizer.json")):
++        c = os.path.join(w, "tokenizer-compat")
++        if os.path.isfile(os.path.join(c, "tokenizer.json")):
++            return c
++    return where
++
+ def probe_template(tok, where):
+     import hashlib
+     text = getattr(tok, "chat_template", None)
+@@ -3224,7 +3871,7 @@
+                f"enable_thinking false and true, so it has no thinking "
+                f"control: enable_thinking, reasoning_effort \"none\" and "
+                f"HALOGEN_ENABLE_THINKING=0 would be accepted and ignored")
+-    elif THINK_EMPTY_BLOCK not in off:
++    elif THINK_EMPTY_BLOCK not in off and not _closes_empty_block(off):
+         why = (f"the chat template at {path} does not write the empty think "
+                f"block ({THINK_EMPTY_BLOCK!r}) with enable_thinking false, "
+                f"so a thinking-off reply would be misfiled as reasoning")
+@@ -3236,6 +3883,14 @@
+             "probe": "passed" if why is None else "failed",
+             "thinking_control": why is None, "why": why}
+ 
++def _closes_empty_block(text):
++    i = text.rfind("<think>")
++    if i < 0:
++        return False
++    rest = text[i + len("<think>"):]
++    j = rest.find("</think>")
++    return j >= 0 and _fmt_ws(rest[:j]) and _fmt_ws(rest[j + len("</think>"):])
++
+ def template_line(info):
+     return (f"serve_api: chat template {info['path']} sha256 "
+             f"{info['sha256'][:16]}, thinking control probe "
+@@ -3291,11 +3946,12 @@
+         out.append(m)
+     return out
+ 
+-def _tc_decoded(k, thinking):
++def _tc_decoded(k, thinking, fmt=QWEN3_FORMAT):
+     _, content, reasoning, path = _TC_TURNS[k]
+-    t = (reasoning + "\n</think>\n\n" if thinking else "") + content
++    t = (reasoning + fmt["pre_close"] + "</think>" + fmt["post_close"]
++         if thinking else "") + content
+     if path:
+-        t += ("\n\n<tool_call>\n<function=read_file>\n<parameter=path>\n"
++        t += (fmt["call_sep"] + "<tool_call>\n<function=read_file>\n<parameter=path>\n"
+               + path + "\n</parameter>\n</function>\n</tool_call>")
+     return t + EOM
+ 
+@@ -3304,6 +3960,7 @@
+ 
+ def template_cache_check(tok):
+     fails, reuse = [], []
++    fmt = template_format(tok)
+ 
+     def render(msgs, gen, **kw):
+         return tok.apply_chat_template(msgs, tokenize=False,
+@@ -3321,7 +3978,7 @@
+         msgs = _tc_messages(echo)
+         kw = {"tools": [_TC_TOOL]}
+         if not thinking:
+-            kw["enable_thinking"] = False
++            thinking_off_kw(kw)
+         for k in (2, 5):
+             try:
+                 prompt = render(msgs[:k], True, **kw)
+@@ -3360,7 +4017,7 @@
+                              f"a token boundary, so the cache keeps no "
+                              f"history snapshot")
+                 continue
+-            sent = prompt + _tc_decoded(k, thinking)
++            sent = prompt + _tc_decoded(k, thinking, fmt)
+             if echo or not thinking:
+                 if not nxt.startswith(sent):
+                     at = next((i for i, (x, y) in enumerate(zip(nxt, sent)) if x != y),
+@@ -3469,6 +4126,7 @@
+              "top_k": "HALOGEN_TOP_K", "min_p": "HALOGEN_MIN_P",
+              "presence_penalty": "HALOGEN_PRESENCE_PENALTY",
+              "frequency_penalty": "HALOGEN_FREQUENCY_PENALTY",
++             "think_presence_penalty": "HALOGEN_THINK_PRESENCE_PENALTY",
+              "repetition_penalty": "HALOGEN_REPETITION_PENALTY",
+              "reasoning_effort": "HALOGEN_REASONING_EFFORT",
+              "enable_thinking": "HALOGEN_ENABLE_THINKING",
+@@ -3515,6 +4173,8 @@
+ 
+ TEMPLATE_KWARGS = ("reasoning_effort", "enable_thinking", "preserve_thinking")
+ EOM = "<|im_end|>"
++REPLY_MARKERS = ("<think>", "</think>", "<tool_call>", "</tool_call>",
++                 "<tool_response>", "</tool_response>")
+ 
+ class ChatReq(BaseModel):
+     model: str = MODEL_ID
+@@ -3921,6 +4581,9 @@
+     fp = float(server_default(req, "frequency_penalty") or 0.0)
+     if pp or fp:
+         out += " PENALTY %.9g %.9g" % (pp, fp)
++    tp = DEFAULTS.get("think_presence_penalty")
++    if tp and getattr(req, "presence_penalty", None) is None:
++        out += " THINKPEN %.9g" % float(tp)
+     rp = server_default(req, "repetition_penalty")
+     if rp is not None and float(rp) != 1.0:
+         out += " REPEAT %.9g" % float(rp)
+@@ -4019,18 +4682,19 @@
+ def chat_kwargs(req, mode="auto"):
+     kw = {}
+     if req.reasoning_effort is not None and not effort_is_none(req):
+-        e = EFFORT_MAP.get(req.reasoning_effort.lower())
++        e = TFMT["map"].get(req.reasoning_effort.lower())
+         if e is None:
+             raise HTTPException(400, f"reasoning_effort "
+                                      f"'{req.reasoning_effort}' unsupported; "
+-                                     f"use {'|'.join(EFFORT_VALUES)}")
++                                     f"use {'|'.join(effort_values())}")
+         kw["reasoning_effort"] = e
+     elif DEFAULTS["reasoning_effort"] is not None:
+         kw["reasoning_effort"] = DEFAULTS["reasoning_effort"]
+     if server_default(req, "enable_thinking") is not None:
+         kw["enable_thinking"] = server_default(req, "enable_thinking")
+     if effort_is_none(req):
+-        kw["enable_thinking"] = False
++        thinking_off_kw(kw)
++    elif kw.get("enable_thinking") is False:
+         kw.pop("reasoning_effort", None)
+     if req.preserve_thinking is not None:
+         kw["preserve_thinking"] = req.preserve_thinking
+@@ -4047,6 +4711,23 @@
+         self.full = ""
+         self.sent_r = self.sent_c = 0
+         self.cut = None
++        self.ctl = None
++
++    def _close(self):
++        k = self.ctl.get("think_close") if self.ctl is not None else None
++        if k is None:
++            return self.full.find(self.MARK)
++        i = -1
++        for _ in range(k + 1):
++            i = self.full.find(self.MARK, i + 1)
++            if i < 0:
++                return -1
++        return i
++
++    def closed(self, text):
++        k = self.ctl.get("think_close") if self.ctl is not None else None
++        n = text.count(self.MARK)
++        return n > 0 if k is None else 0 <= k < n
+ 
+     def push(self, delta):
+         self.full += delta
+@@ -4054,7 +4735,7 @@
+             out = self.full[self.sent_c:]
+             self.sent_c = len(self.full)
+             return "", out
+-        i = self.full.find(self.MARK)
++        i = self._close()
+         if i < 0 and self.cut is not None:
+             r, c = self.full[:self.cut], self.full[self.cut:]
+             rd, cd = r[self.sent_r:], c[self.sent_c:]
+@@ -4078,7 +4759,7 @@
+     def parts(self):
+         if not self.thinking:
+             return "", self.full
+-        i = self.full.find(self.MARK)
++        i = self._close()
+         if i < 0 and self.cut is not None:
+             return (self.full[:self.cut].strip(),
+                     self.full[self.cut:].lstrip("\n"))
+@@ -4140,7 +4821,11 @@
+         a = array.array("i", plain_ids(ids))
+         items, now = look if look is not None else (self.items, time.monotonic())
+         best = None
+-        for t, plen, seq in items:
++        for t, plen, seq, *ad in items:
++            if (ad[0] if ad else 0) != _ADAPTER_REQ.get():
++                continue
++            if (ad[1] if len(ad) > 1 else 0) != _TENANT_REQ.get():
++                continue
+             n = common_prefix_len(a, seq)
+             if best is None or n > best[0]:
+                 best = (n, now - t, plen, len(seq))
+@@ -4149,7 +4834,7 @@
+     def add(self, ids, out):
+         seq = array.array("i", plain_ids(ids))
+         seq.extend(out)
+-        self.items.append((time.monotonic(), len(ids), seq))
++        self.items.append((time.monotonic(), len(ids), seq, _ADAPTER_REQ.get(), _TENANT_REQ.get()))
+ 
+ _BYTE_OF = None
+ 
+@@ -4212,7 +4897,9 @@
+     if d.get("call_in_block"):
+         u.setdefault("completion_tokens_details", {})["tool_call_from_reasoning"] = True
+     if d.get("turn_cut"):
+-        u.setdefault("completion_tokens_details", {})["end_of_turn_in_reasoning"] = True
++        u.setdefault("completion_tokens_details", {})[
++            "end_of_turn_in_answer" if d["turn_cut"] == 3
++            else "end_of_turn_in_reasoning"] = True
+     return u
+ 
+ def responses_usage(d, n_prompt):
+@@ -4969,6 +5656,8 @@
+     from fastapi import Request as _Req
+ 
+     async def messages(req: MessagesReq, http_request: _Req):
++        if (m := messages_server_tool_refusal(req.tools, req.messages)):
++            return anth_error(400, m)
+         if not front.owns(req.model):
+             return anth_error(404, f"The model `{req.model}` does not exist or is not loaded here (loaded: "
+                                    f"{', '.join(sorted(front.models))})")
+@@ -5009,6 +5698,7 @@
+     engine.fallback_ctx = ctx
+     print(f"serve_api: tokenizer split: {NATIVE_SPLIT_STATE}", flush=True)
+     client_markers_setup(tok)
++    template_format_setup(tok)
+     render_once_setup(tok)
+     split_setup(tok)
+     prompt_tokens = PromptTokens(tok)
+@@ -5036,8 +5726,12 @@
+         if RC is None:
+             return None
+         try:
+-            return RC.begin(wire, http_request, sess, src, n_msgs, model,
+-                            stream, effort, tool_choice)
++            r = RC.begin(wire, http_request, sess, src, n_msgs, model,
++                         stream, effort, tool_choice)
++            if RC.ids:
++                r.d["ids"] = []
++                _REC_IDS.set(r.d["ids"])
++            return r
+         except Exception:
+             return None
+ 
+@@ -5214,8 +5908,10 @@
+     msg = os.environ.get("HALOGEN_THINKING_BUDGET_MESSAGE")
+     if msg is None:
+         msg = QWEN_BUDGET_SENTENCE
+-    msg_ids = (tok("\n\n" + msg + "\n", add_special_tokens=False)["input_ids"]
+-               if msg else tok("\n\n", add_special_tokens=False)["input_ids"])
++    pre_close, post_close = TFMT["pre_close"], TFMT["post_close"]
++    msg_ids = (tok("\n\n" + msg + pre_close, add_special_tokens=False)["input_ids"]
++               if msg else (tok("\n\n", add_special_tokens=False)["input_ids"]
++                            if pre_close else []))
+     control = set(getattr(tok, "all_special_ids", None) or [])
+     for name in ("<think>", "</think>", "<tool_call>", "</tool_call>"):
+         i = tok.convert_tokens_to_ids(name) \
+@@ -5231,7 +5927,7 @@
+     THINK_CLOSE_IDS = (
+         msg_ids
+         + ([THINK_END_ID] if THINK_END_ID is not None else [])
+-        + tok("\n\n", add_special_tokens=False)["input_ids"])
++        + (tok(post_close, add_special_tokens=False)["input_ids"] if post_close else []))
+     if len(THINK_CLOSE_IDS) > THINK_CLOSE_MAX:
+         raise SystemExit(f"serve_api: HALOGEN_THINKING_BUDGET_MESSAGE is "
+                          f"{len(THINK_CLOSE_IDS)} tokens with the closing "
+@@ -5253,6 +5949,21 @@
+     LITERAL = {i: s for i, s in ((IM_START_ID, "<|im_start|>"),
+                                  (_one_id(EOM), EOM)) if i is not None}
+ 
++    def _dropped_marker(s):
++        i = _one_id(s)
++        if i is None:
++            return None
++        try:
++            kept = tok.decode([i], skip_special_tokens=True) == s
++        except Exception:
++            kept = True
++        return None if kept else i
++    MARKER_TEXT = {i: s for i, s in ((_dropped_marker(s), s) for s in REPLY_MARKERS)
++                   if i is not None}
++    if MARKER_TEXT:
++        print("serve_api: this tokenizer flags %s special; the reply decode keeps "
++              "their text" % ", ".join(MARKER_TEXT[i] for i in sorted(MARKER_TEXT)), flush=True)
++
+     def prompt_state(ids):
+         if IM_START_ID is None:
+             return None
+@@ -5346,17 +6057,18 @@
+         use_window = INCREMENTAL_DETOK
+         prof = {"detok": 0.0, "wait": 0.0, "n": 0}
+         lit = LITERAL if guard else {}
++        as_text = {**MARKER_TEXT, **lit} if MARKER_TEXT else lit
+ 
+         def detok(seq):
+-            if not lit or not any(t in lit for t in seq):
++            if not as_text or not any(t in as_text for t in seq):
+                 return tok.decode(seq, skip_special_tokens=True)
+             parts, run_ = [], []
+             for t in seq:
+-                if t in lit:
++                if t in as_text:
+                     if run_:
+                         parts.append(tok.decode(run_, skip_special_tokens=True))
+                         run_ = []
+-                    parts.append(lit[t])
++                    parts.append(as_text[t])
+                 else:
+                     run_.append(t)
+             if run_:
+@@ -5389,12 +6101,21 @@
+         stop_seq = None
+         sent = 0
+         kept_at = []
++        think_watch = isinstance(THINK_END_ID, int) and THINK_END_ID >= 0
++        if think_watch:
++            ctl["think_close"] = -1
+         tg = bool(guard is not None and guard[0] == 1 and lit
+                   and IM_START_ID is not None and IM_START_ID in lit)
+         tg_block, tg_tmpl = tg, False
+         watch = None
+-        turn_cut = False
++        turn_cut = 0
+         own_close = 0
++        ta = bool(TURN_CUT_ANSWER and guard is not None and lit
++                  and IM_START_ID is not None and IM_START_ID in lit)
++        ta0 = 0
++        ta_tmpl = False
++        close_watch = None
++        ans_watch = None
+         stream = engine.generate(ids, max_tokens, [] if ignore_eos else eos_ids, drafter, sample,
+                                  penalty, snap=snap, snap2=snap2,
+                                  images=images, schema=schema, after=after,
+@@ -5426,7 +6147,7 @@
+                     d["n_gen"] = stop_n
+                     d["reason"] = "stop"
+                     if turn_cut:
+-                        d["turn_cut"] = 1
++                        d["turn_cut"] = turn_cut
+                 if asked is not None and d.get("reason") != "error":
+                     if int(d.get("room_from", -1)) < 0:
+                         d["max_tokens"] = int(d.get("max_tokens", max_tokens))
+@@ -5507,8 +6228,12 @@
+                 think_s += ((f" | end of turn kept as text: {kt} in the think "
+                              f"block, {kc} in a tool call") if kt or kc else "")
+                 if d.get("turn_cut"):
+-                    think_s += (" | ended at the end of turn the model wrote in "
+-                                "its reasoning (a new turn followed it)")
++                    think_s += {2: " | ended at the think close: the end of turn the model "
++                                   "wrote in its reasoning, then a new turn",
++                                3: " | ended at the end of turn the model wrote in "
++                                   "its answer (a new turn followed it)"}.get(
++                        d["turn_cut"], " | ended at the end of turn the model wrote in "
++                                       "its reasoning (a new turn followed it)")
+                 if d.get("disk_rows"):
+                     think_s += (f" | disk: restored {d['disk_rows']} rows in "
+                                 f"{d.get('disk_ms', 0.0):.0f} ms")
+@@ -5563,6 +6288,12 @@
+                     tail_ids, tail_text = win_ids, new
+                 else:
+                     tail_ids, tail_text = [], ""
++            if think_watch and tid == THINK_END_ID:
++                think_watch = False
++                if text.endswith(ThinkSplit.MARK):
++                    ctl["think_close"] = text.count(ThinkSplit.MARK) - 1
++                else:
++                    ctl.pop("think_close", None)
+             if kept and tid in lit and text.endswith(lit[tid]):
+                 kept_at.append((len(text) - len(lit[tid]), len(text)))
+             if stops and delta:
+@@ -5579,9 +6310,11 @@
+                 stop_seq = hit
+                 ctl["stop"] = True
+                 continue
++            ta_rel = False
+             if tg_block:
+                 if tid == THINK_END_ID:
+                     tg_block = False
++                    ta0 = len(text)
+                 if watch is not None and tid == THINK_END_ID:
+                     tail = text[sent:watch[0]] if sent < watch[0] else ""
+                     if tail:
+@@ -5589,6 +6322,8 @@
+                     sent = max(watch[0], len(text) - len(delta))
+                     watch = None
+                     own_close += 1
++                    if ta:
++                        close_watch = (len(text), len(out))
+                 if watch is not None:
+                     if tid == IM_START_ID:
+                         tail = text[sent:watch[0]] if sent < watch[0] else ""
+@@ -5596,7 +6331,7 @@
+                             yield tail, None
+                         sent = watch[0]
+                         stop_n = watch[1]
+-                        turn_cut = True
++                        turn_cut = 1
+                         ctl["stop"] = True
+                         continue
+                     if tid in lit or not delta or delta.strip():
+@@ -5608,6 +6343,34 @@
+                         watch = (at, len(out) - 1)
+                 if tid == IM_START_ID:
+                     tg_tmpl = True
++            if ta and not tg_block:
++                cut = None
++                if close_watch is not None and tid != THINK_END_ID:
++                    if tid == IM_START_ID:
++                        cut = close_watch + (2,)
++                    elif tid in lit or not delta or delta.strip():
++                        close_watch = None
++                if ans_watch is not None and cut is None:
++                    if tid == IM_START_ID:
++                        cut = ans_watch + (3,)
++                    elif tid in lit or not delta or delta.strip():
++                        ans_watch, ta_rel = None, True
++                if cut is not None:
++                    tail = text[sent:cut[0]] if sent < cut[0] else ""
++                    if tail:
++                        yield tail, None
++                    sent = cut[0]
++                    stop_n = cut[1]
++                    turn_cut = cut[2]
++                    ctl["stop"] = True
++                    continue
++                if (ans_watch is None and kept and tid in EOS_SET and tid in lit
++                        and not ta_tmpl and text.endswith(lit[tid])):
++                    at = len(text) - len(lit[tid])
++                    if at >= ta0 and prose_end(text[ta0:], at - ta0):
++                        ans_watch = (at, len(out) - 1)
++                if tid == IM_START_ID:
++                    ta_tmpl = True
+             if stops or tg:
+                 hold = 0
+                 for t in (stops or ()):
+@@ -5618,18 +6381,30 @@
+                 end = len(text) - hold
+                 if watch is not None:
+                     end = min(end, watch[0])
++                if close_watch is not None:
++                    end = min(end, close_watch[0])
++                if ans_watch is not None:
++                    end = min(end, ans_watch[0])
+                 delta = text[sent:end] if end > sent else ""
+                 sent = max(sent, end)
++            elif ta:
++                if ans_watch is not None or ta_rel:
++                    end = ans_watch[0] if ans_watch is not None else len(text)
++                    delta = text[sent:end] if end > sent else ""
++                    sent = max(sent, end)
++                else:
++                    sent = len(text)
+             if delta:
+                 _t_last = time.perf_counter()
+             yield delta, None
+-        if (stops or tg) and stop_n is None and sent < len(text):
++        if ((stops or tg or ans_watch is not None) and stop_n is None
++                and sent < len(text)):
+             yield text[sent:], None
+         if done is None and stop_n is not None:
+             done = {"reason": "stop", "n_gen": stop_n, "n_prompt": len(ids),
+                     "prefill_ms": 0.0, "decode_ms": 0.0}
+             if turn_cut:
+-                done["turn_cut"] = 1
++                done["turn_cut"] = turn_cut
+         if done is not None:
+             done["logprobs"] = lps
+             if stop_seq is not None:
+@@ -5696,7 +6471,7 @@
+                 last = (call_spans(body) or [None])[-1]
+                 i = last[0] if (last and last[2] and last[1] == len(body)
+                                 and last[1] - len(TC_CLOSE) >= len(head)) else -1
+-                if (d.get("reason") == "stop" and ThinkSplit.MARK not in acc
++                if (d.get("reason") == "stop" and not split.closed(acc)
+                         and i >= 0 and split_tool_calls(body[i:], tools)[1]):
+                     split.cut = len(acc)
+                     d["call_in_block"] = 1
+@@ -5711,7 +6486,7 @@
+     async def sse(gen, cid, created, chat, split, tstream=None, pre="",
+                   parallel=True, include_usage=False):
+         def envelope():
+-            return {"id": cid, "created": created, "model": MODEL_ID,
++            return {"id": cid, "created": created, "model": model_echo(),
+                     "object": "chat.completion.chunk" if chat
+                               else "text_completion"}
+ 
+@@ -5807,6 +6582,21 @@
+             for f in tool_frames(*tstream.push(pre + buf)):
+                 yield f
+ 
++    def adapters_health():
++        j = adapters_json() or {}
++        jl = {e.get("name"): e for e in (j.get("loaded") or ()) if isinstance(e, dict)}
++        names = _ADAPTERS["names"]
++        if j.get("loaded") is not None and sorted(jl) != sorted(names) and getattr(adapters_health, "said", 0) < 1:
++            adapters_health.said = 1
++            print(f"serve_api: adapters: the engine's names ({', '.join(names) or 'none'}) and the entrypoint's "
++                  f"({', '.join(sorted(jl)) or 'none'}) differ; the engine's are reported", flush=True)
++        return {"loaded": [{"id": adapter_id(n), "name": n, "rank": (jl.get(n) or {}).get("rank"),
++                            "linears": (jl.get(n) or {}).get("linears"),
++                            "mib_read_a_token": (jl.get(n) or {}).get("mib")} for n in names],
++                "refused": [{"name": r.get("name"), "why": r.get("why")} for r in (j.get("refused") or ())
++                            if isinstance(r, dict)],
++                "dir": j.get("dir")}
++
+     @app.get("/health")
+     async def health():
+         rev = {v: k for k, v in DRAFTERS.items()}
+@@ -5824,7 +6614,7 @@
+                                     else "failed",
+                 "rope_scaling": ({"type": "yarn",
+                                   "factor": engine.info.get("rope_factor"),
+-                                  "original_context": 262144}
++                                  "original_context": NATIVE_CTX}
+                                  if (engine.info.get("rope_factor") or 1.0) > 1.0
+                                  else None),
+                 "indexer_budget": engine.info.get("indexer_budget", 2048),
+@@ -5921,8 +6711,8 @@
+                                          "max_output_tokens"],
+                 "max_tokens_default": ChatReq.model_fields["max_tokens"].default,
+                 "reasoning_effort_default": DEFAULTS["reasoning_effort"]
+-                                            or "xhigh",
+-                "reasoning_effort_values": list(EFFORT_VALUES),
++                                            or TFMT["default"],
++                "reasoning_effort_values": effort_values(),
+                 "token_budget_covers_reasoning": True,
+                 "max_thinking_tokens_default": DEFAULTS["max_thinking_tokens"],
+                 "thinking_answer_room": (DEFAULTS["thinking_answer_room"]
+@@ -6074,11 +6864,13 @@
+                 }),
+                 "max_tokens_cap": max_cap,
+                 "max_tokens_over_cap": "400",
+-                "reasoning_effort_values": sorted(set(EFFORT_VALUES))}
++                "reasoning_effort_values": sorted(set(effort_values()))}
+         if npu is not None:
+             body["npu"] = await npu.health()
+         if RC is not None:
+             body["request_records"] = RC.health()
++        if _ADAPTERS["names"] or os.environ.get("HALOGEN_ADAPTERS_INFO"):
++            body["adapters"] = adapters_health()
+         if live:
+             return body
+         return JSONResponse(status_code=503, content=body)
+@@ -6101,6 +6893,9 @@
+              % (prom_label(API_VERSION), prom_label(engine.info.get("version") or "unknown"), prom_label(MODEL_ID)),
+              "The front end's release, the engine's, and the model id.", 1),
+         ]
++        for n in _ADAPTERS["names"]:
++            extra.append(("counter", 'halogen:adapter_requests_total{adapter="%s"}' % prom_label(n),
++                          "Requests sent to the engine under a LoRA adapter.", engine.adapter_requests.get(n, 0)))
+         if AG is not None:
+             extra += AG.metric_rows()
+         kv_pool = int(engine.info.get("kv_pool") or 0) or (
+@@ -6121,16 +6916,16 @@
+             await reg_ready()
+             handles_expire()
+             now = time.time()
+-            return {"handles": [dict({"name": n, "tokens": h["kept"], "idle_s": round(now - h["used"], 1),
++            return {"handles": [dict({"name": tenant_owns(n), "tokens": h["kept"], "idle_s": round(now - h["used"], 1),
+                                       "age_s": round(now - h["made"], 1)},
+                                      **({"map": h["map"]} if h.get("map") else {}))
+-                                for n, h in sorted(handles.by_name.items())],
++                                for n, h in sorted(handles.by_name.items()) if tenant_owns(n) is not None],
+                     "cap": handles.cap, "ttl_s": handles.ttl}
+ 
+         @app.delete("/halogen/handles/{name}")
+         async def handles_release(name: str):
+             await reg_ready()
+-            hid = handles.drop(name)
++            hid = handles.drop(tenant_name(name))
+             if hid is None:
+                 raise HTTPException(404, f"no handle named {name}")
+             await engine.release(hid)
+@@ -6173,6 +6968,15 @@
+                           "max_tokens_default": ChatReq.model_fields["max_tokens"].default,
+                           "architecture": {"input_modalities": inputs,
+                                            "output_modalities": ["text"]}}]}
++        if _ADAPTERS["names"]:
++            jl = {e.get("name"): e for e in ((adapters_json() or {}).get("loaded") or ()) if isinstance(e, dict)}
++            for n in _ADAPTERS["names"]:
++                e = jl.get(n) or {}
++                ent = dict(body["data"][0], id=adapter_id(n), display_name=adapter_id(n), parent=MODEL_ID,
++                           adapter={"name": n, "rank": e.get("rank"), "linears": e.get("linears"),
++                                    "factors": e.get("factors", "8-bit")})
++                body["data"].append(ent)
++            body["last_id"] = body["data"][-1]["id"]
+         if npu is not None:
+             body["data"] += npu.model_entries()
+             body["last_id"] = body["data"][-1]["id"]
+@@ -6553,6 +7357,8 @@
+                  "n_prompt": len(ids), "msgs": msgs, "kw": dict(kw),
+                  "tools": tools, "answer": raw.strip(), "lead": lead,
+                  "raw": raw, "made": now, "used": now}
++            if _ADAPTER_REQ.get():
++                h["adapter"] = _ADAPTER_REQ.get()
+             if kind is not None:
+                 h["map"] = kind
+             old = handles.put(name_, h)
+@@ -6688,7 +7494,7 @@
+             if th is not None:
+                 own, parent, kind = th
+                 handles_expire()
+-                fname = own if own in handles.by_name else parent
++                fname = own if tenant_name(own) in handles.by_name else parent
+                 kname = own
+         if fname is None and kname is None:
+             return out
+@@ -6696,7 +7502,10 @@
+         if fname is not None:
+             handles_expire()
+             fn = handle_name(fname)
++            fn = tenant_name(fn) if fn else None
+             h = handles.get(fn) if fn else None
++            if h and h.get("adapter", 0) != _ADAPTER_REQ.get():
++                h = None
+             f = fork_from(h, msgs, kw, imgs, cont, pre, partial_ok) if h else None
+             if f or kind is not None:
+                 handles.touch(fn, time.time())
+@@ -6705,7 +7514,7 @@
+             if f:
+                 ids = f[0]
+                 out["same"] = f[5]
+-        if kind is not None and not map_replaces(kname, fname == kname and out["from"] is not None,
++        if kind is not None and not map_replaces(tenant_name(kname), fname == kname and out["from"] is not None,
+                                                  msgs, ids):
+             kname = None
+         if kname is not None:
+@@ -6713,8 +7522,10 @@
+             if kn is None:
+                 raise HTTPException(400, f"{KEEP_HEADER} takes a name of 1 to 64 "
+                                          "letters, digits or _.:-")
++            same_name = handle_name(fname) == kn
++            kn = tenant_name(kn)
+             if (FORK_UNMATCHED_RELEASE and out["status"] == "unmatched"
+-                    and handle_name(fname) == kn and kn in handles.by_name):
++                    and same_name and kn in handles.by_name):
+                 hid0 = handles.drop(kn)
+                 reg_save()
+                 if hid0:
+@@ -6890,8 +7701,9 @@
+             raise HTTPException(
+                 400, f"the prompt does not fit: it is {len(ids)} tokens and "
+                      f"the context is {limit}, {-room} tokens over. Shorten "
+-                     f"the prompt, or raise the context (HALOGEN_CTX, and "
+-                     f"HALOGEN_ROPE_YARN for more than the native 262144).")
++                     f"the prompt, or raise the context (HALOGEN_CTX"
++                     + (f", and HALOGEN_ROPE_YARN for more than the native {NATIVE_CTX})."
++                        if NATIVE_CTX < 1048576 else ")."))
+         if want > room:
+             raise HTTPException(
+                 400, f"max_tokens {want} does not fit: prompt is {len(ids)} "
+@@ -6984,6 +7796,7 @@
+                 await g.aclose()
+ 
+         run_ctl = {"stop": False}
++        split.ctl = run_ctl
+ 
+         def run_gen(progress_q=None):
+             return run(ids, max_tokens, stops, drafter, sample, penalty, snap,
+@@ -7010,7 +7823,7 @@
+             def progress_frame(pp):
+                 f = {"id": cid, "object": "chat.completion.chunk" if chat
+                      else "text_completion", "created": created,
+-                     "model": MODEL_ID, "choices": [], "prompt_progress": pp}
++                     "model": model_echo(), "choices": [], "prompt_progress": pp}
+                 if include_usage:
+                     f["usage"] = None
+                 return f"data: {json.dumps(f)}\n\n"
+@@ -7022,18 +7835,18 @@
+                     gen = (carrier.iterate() if carrier is not None
+                            else run_gen(progq))
+                     if aguard is not None:
+-                        gen = aguard.wrap(gen, TC_OPEN, think_open=bool(thinking))
++                        gen = aguard.wrap(gen, TC_OPEN, think_open=bool(thinking), ctl=run_ctl)
+                     if block_calls:
+                         gen = call_in_block(gen, split, tools, head)
+                     gen = guarded(gen)
+                     if rec is not None:
+                         gen = tap(gen)
+                     stream_iter = (
+-                        sse_responses(gen, cid, created, MODEL_ID, split,
++                        sse_responses(gen, cid, created, model_echo(), split,
+                                       tstream, pre, parallel, max_tokens,
+                                       want_summary, tool_ns, info=engine.info)
+                         if wire == "responses" else
+-                        sse_messages(gen, cid, MODEL_ID, split, tstream, pre,
++                        sse_messages(gen, cid, model_echo(), split, tstream, pre,
+                                      parallel, len(ids), show_thinking)
+                         if wire == "messages" else
+                         sse(gen, cid, created, chat, split, tstream, pre,
+@@ -7097,7 +7910,7 @@
+             text, done = "", None
+             gen = carrier.iterate() if carrier is not None else run_gen()
+             if aguard is not None:
+-                gen = aguard.wrap(gen, TC_OPEN, think_open=bool(thinking))
++                gen = aguard.wrap(gen, TC_OPEN, think_open=bool(thinking), ctl=run_ctl)
+             if block_calls:
+                 gen = call_in_block(gen, split, tools, head)
+             gone, n_tok = False, 0
+@@ -7144,7 +7957,7 @@
+         if wire == "messages":
+             body, tool_calls, refuse = messages_body(
+                 split, text, done, fin, tools, pre, json_only, parallel, forced,
+-                cid, MODEL_ID, len(ids), show_thinking, timings(done))
++                cid, model_echo(), len(ids), show_thinking, timings(done))
+             if refuse:
+                 split.full = text
+                 rec_end("error", done, [])
+@@ -7155,7 +7968,7 @@
+         if wire == "responses":
+             body, tool_calls = responses_body(
+                 split, text, done, fin, tools, pre, json_only, parallel, forced,
+-                cid, created, MODEL_ID, len(ids), max_tokens, want_summary,
++                cid, created, model_echo(), len(ids), max_tokens, want_summary,
+                 tool_ns, timings(done))
+             rec_end("tool_calls" if tool_calls else fin, done,
+                     [tc["id"] for tc in tool_calls])
+@@ -7198,7 +8011,7 @@
+             split.full = text
+         rec_end(choice.get("finish_reason", fin), done,
+                 [tc["id"] for tc in (choice.get("message") or {}).get("tool_calls", ())])
+-        return {"id": cid, "created": created, "model": MODEL_ID,
++        return {"id": cid, "created": created, "model": model_echo(),
+                 "object": "chat.completion" if chat else "text_completion",
+                 "choices": [choice], "usage": usage(done, len(ids)),
+                 "timings": timings(done)}
+@@ -7249,7 +8062,7 @@
+         thinking = thinking_on(req)
+         kw = chat_kwargs(req, mode)
+         if pre:
+-            kw["enable_thinking"] = False
++            thinking_off_kw(kw)
+             thinking = False
+         try:
+             msgs = normalize_messages(req.messages)
+@@ -7393,7 +8206,7 @@
+         thinking = thinking_on(shim)
+         kw = chat_kwargs(shim, mode)
+         if pre:
+-            kw["enable_thinking"] = False
++            thinking_off_kw(kw)
+             thinking = False
+         try:
+             msgs = normalize_messages(
+@@ -7488,7 +8301,8 @@
+                 _warned_sampling.add("messages:" + f)
+                 print(f"serve_api: /v1/messages ignored the field '{f}'",
+                       flush=True)
+-        chat_tools, dropped, deferred = messages_tools(req.tools)
++        chat_tools, dropped, deferred = messages_tools(
++            ws_map_tools(req.tools) if WEB_SEARCH_URL else req.tools)
+         chat_tools, deferred = with_added_tools(chat_tools, deferred,
+                                                 req.messages)
+         if dropped:
+@@ -7526,7 +8340,7 @@
+         thinking = thinking_on(shim)
+         kw = chat_kwargs(shim, mode)
+         if pre:
+-            kw["enable_thinking"] = False
++            thinking_off_kw(kw)
+             thinking = False
+         defer = deferred_tools(kw.get("tools"), deferred)
+         if defer:
+@@ -7557,15 +8371,7 @@
+                 mode, pre, thinking, th.get("display") != "omitted",
+                 msgs, kw, imgs)
+ 
+-    @app.post("/v1/messages")
+-    async def messages(req: MessagesReq, http_request: Request):
+-        fe_mark("handler")
+-        if npu is not None and npu.owns(req.model):
+-            if npu_lfm3_generates(npu, req.model):
+-                return await npu_messages(npu, req, http_request)
+-            return anth_error(400, npu.wrong_route(req.model, "/v1/messages"))
+-        if (m := flash_model_refusal(req.model, npu)):
+-            return anth_error(404, m)
++    async def messages_pass(req, http_request):
+         (shim, ids, snap, snap2, snap3, wire_imgs, seg, chat_tools, mode,
+          pre, thinking, show, msgs, kw, imgs) = messages_prompt(req)
+         mdm = req.metadata if isinstance(req.metadata, dict) else {}
+@@ -7614,6 +8420,23 @@
+             resp = await agent_attach(resp, agt, "messages")
+         return fork_reply(resp, fork_status, fork_same)
+ 
++    @app.post("/v1/messages")
++    async def messages(req: MessagesReq, http_request: Request):
++        fe_mark("handler")
++        on_npu = npu is not None and npu.owns(req.model)
++        if (m := messages_server_tool_refusal(req.tools, req.messages,
++                                              None if on_npu else WEB_SEARCH_URL)):
++            return anth_error(400, m)
++        if on_npu:
++            if npu_lfm3_generates(npu, req.model):
++                return await npu_messages(npu, req, http_request)
++            return anth_error(400, npu.wrong_route(req.model, "/v1/messages"))
++        if (m := flash_model_refusal(req.model, npu)):
++            return anth_error(404, m)
++        if WEB_SEARCH_URL and ws_config(req.tools) is not None:
++            return await web_search_messages(req, http_request, messages_pass)
++        return await messages_pass(req, http_request)
++
+     @app.post("/v1/messages/count_tokens")
+     async def messages_count_tokens(http_request: Request):
+         try:
+@@ -7653,6 +8476,34 @@
+             return {"tokens": ids}
+         return {"tokens": [{"id": i, "piece": llama_piece(tok, i)} for i in ids]}
+ 
++    @app.post("/apply-template")
++    async def llama_apply_template(http_request: Request):
++        body = await llama_json(http_request)
++        messages = body.get("messages")
++        if not isinstance(messages, list):
++            raise HTTPException(400, "messages is required and must be a list")
++        tools = body.get("tools")
++        tools = tools if isinstance(tools, list) else None
++        kw = body.get("chat_template_kwargs")
++        kw = dict(kw) if isinstance(kw, dict) else {}
++        unknown = sorted(k for k in kw if k not in TEMPLATE_KWARGS)
++        if unknown:
++            raise HTTPException(400, "chat_template_kwargs contains unsupported key(s) "
++                                + ", ".join(repr(k)[:60] for k in unknown[:8])
++                                + "; this server honours " + ", ".join(TEMPLATE_KWARGS))
++        agp = body.get("add_generation_prompt", True)
++        try:
++            msgs = normalize_messages(messages)
++        except ValueError as e:
++            raise HTTPException(400, str(e)[:300])
++        try:
++            text = await asyncio.to_thread(
++                lambda: tok.apply_chat_template(msgs, tools=tools, tokenize=False,
++                                                add_generation_prompt=bool(agp), **kw))
++        except Exception as e:
++            raise HTTPException(400, f"the chat template cannot render this: {type(e).__name__}: {str(e)[:240]}")
++        return {"prompt": text}
++
+     tok_len = len(tok)
+ 
+     @app.post("/detokenize")
+@@ -7806,6 +8657,12 @@
+             print("serve_api: agent guard " + app.state.agent_guard.startup_line(), flush=True)
+         print(f"serve_api: engine at {args.engine}, "
+               f"listening on {args.listen_name}:{args.port}", flush=True)
++        if engine.info.get("adapters"):
++            print("serve_api: adapters: " + ", ".join(adapter_id(n) for n in engine.info["adapters"]), flush=True)
++            rf = (adapters_json() or {}).get("refused") or ()
++            if rf:
++                print("serve_api: adapters refused at start: "
++                      + ", ".join(f"{r.get('name')} ({r.get('why')})" for r in rf if isinstance(r, dict)), flush=True)
+         if DEFAULTS["temperature"] and not engine.info.get("sampling"):
+             print("serve_api: HALOGEN_TEMPERATURE is set but this engine "
+                   "build decodes greedy only; unset it or use a build that "
