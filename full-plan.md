@@ -152,6 +152,17 @@ before any real implementation — proving the harness works (TDD).
 
 ---
 
+### Phase 8 — v0.22.3 bump port (scope extension, 2026-12-14)
+**Objective:** port the CLI-visible v0.20.5 → v0.22.3 deltas (objectives O39–O67 in
+`docs/analysis/objectives-v0.22.3.md`; evidence in
+`docs/analysis/evidence/version-diff-0.20.5-0.22.3/`, `abcf97f`). The engine families
+(qwen4a3/dense27) are private-source prebuilts: **consumed as vendored data** (R4) while
+the launcher's dispatch layer ports to Rust (decision 2026-12-14, §12).
+- [x] Objectives diff + evidence set (89 files).
+- [ ] Per-crate ports behind the code-reviewer gate: `cc-halogen-healthcheck` (/dev/tcp probe) — implemented, pending review; `cc-halogen-npu` (sub-grammar + stub 22→28 symbols + catalogue 20→26) — implemented, pending review; `cc-halogen-tools` (help/verb drift) — in flight; `cc-launcher` (O39–O50 dispatch parity) — in flight.
+- [ ] Matrices re-grounded on the v0.22.3 baseline; `direnv reload` so the devShell serves the new reference (it still exported 0.20.5 after the bump).
+- [ ] **Gate:** full workspace green on the override PATH (0.22.3) + `nix flake check` + reviewed commits per crate.
+
 ## 5. Test architecture
 
 **Categories**
