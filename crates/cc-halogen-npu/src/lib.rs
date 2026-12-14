@@ -30,10 +30,17 @@ pub mod xrt;
 /// Main usage, verbatim (316-byte embedded string, `fwrite` in `main` [D]).
 const MAIN_USAGE: &str = "usage: halogen-npu selftest bf16|norm|head|resid ... | replay DIR [REPS] | serve DEVICES_DIR WEIGHTS [ORDER] [--model DEVICES_DIR WEIGHTS]... | listen DEVICES_DIR WEIGHTS HOST:PORT [ORDER] [--model DEVICES_DIR WEIGHTS]... | probe MODEL_DIR | convert MODEL_DIR DEVICES_DIR OUT [--name ID] [--source SRC] [--if-stale]\n";
 
-/// `probe`/`convert` sub-usage, verbatim (v0.20.5 embedded string, probed
-/// against the reference; the 0.18.21 form lacked the `--vis`/`--aud`
-/// groups).
-const PROBE_USAGE: &str = "usage: halogen-npu probe MODEL_DIR | convert MODEL_DIR DEVICES_DIR OUT [--name ID] [--source SRC] [--if-stale] [--vis DIR (a vision tower's set)] [--aud DIR (a speech encoder's set)] [--fold FILE --enc FILE --tokenizer FILE (a speech model)]\n";
+/// `probe`/`convert` sub-usage, verbatim (v0.22.3 embedded string — 254
+/// bytes + newline, captured from the reference under the xrt-stub on
+/// 2026-12-14; the v0.20.5 form lacked the `[--form qad]` group, the
+/// 0.18.21 form the `--vis`/`--aud` groups).
+const PROBE_USAGE: &str = "usage: halogen-npu probe MODEL_DIR | convert MODEL_DIR DEVICES_DIR OUT [--name ID] [--source SRC] [--if-stale] [--form qad] [--vis DIR (a vision tower's set)] [--aud DIR (a speech encoder's set)] [--fold FILE --enc FILE --tokenizer FILE (a speech model)]\n";
+
+/// The v0.22.3 `--form qad` LFM3 guard (spec "probe/convert sub-grammar"):
+/// the qad form ships only with the LFM3-1.7B engine, and the guard fires
+/// on the model-dir name **before** any checkpoint inspection. `{dir}` is
+/// the offending MODEL_DIR word verbatim.
+const LFM3_QAD_GUARD: &str = "halogen-npu: {dir}: the :qad form is LFM3-1.7B's only\n";
 
 /// `flux` sub-usage, verbatim [S].
 const FLUX_USAGE: &str = "usage: halogen-npu flux noise SEED RES OUT | taef2 TAEF2 Z H W OUT_RGB [OUT_F32] | dit DEVDIR WEIGHTS RES STEP X CTX OUT [REPS] | image DEVDIR WEIGHTS RES SEED CTX OUT_RGB [OUT_LATENTS] [REPS] | enc TAEF2 RGB W H OUT_Z | edit DEVDIR WEIGHTS SIZE SEED CTX OUT_RGB [options]\n";
@@ -402,33 +409,83 @@ fn devices_manifest(dir: &str) -> i32 {
     0
 }
 
-/// `probe MODEL_DIR` / `convert MODEL_DIR DEVICES_DIR OUT [--name ID]
-/// [--source SRC] [--if-stale] [--vis DIR] [--aud DIR] [--fold FILE --enc
-/// FILE --tokenizer FILE]` — shared handler `FUN_0022f180` [D].
+/// `probe MODEL_DIR [--form FORM]` / `convert MODEL_DIR DEVICES_DIR OUT
+/// [--name ID] [--source SRC] [--if-stale] [--form qad] [--vis DIR] [--aud
+/// DIR] [--fold FILE --enc FILE --tokenizer FILE]` — shared handler
+/// `FUN_0022f180` [D]; the v0.22.3 sub-grammar (spec "probe/convert
+/// sub-grammar (v0.22.3)") adds the `--form` group and tightens the
+/// positional/flag placement rules.
 fn probe_convert(argv: &[String]) -> i32 {
     if argv[1] == "probe" {
-        // [D] `probe DIR` (argc == 3) inspects DIR; `probe` alone and
-        // `probe DIR EXTRA` fall back to the sub-usage, exit 1 [RV].
-        if argv.len() == 3 {
-            return inspect_model(&argv[2]);
-        }
-        return usage(PROBE_USAGE, 1);
+        return probe(argv);
     }
-    // convert: needs MODEL_DIR DEVICES_DIR OUT (argc >= 5) else sub-usage 1
-    // [RV]/[D] (`convert /nonexistent` → sub-usage; the handler requires
-    // param_1 > 3, i.e. argc >= 5). Optional flags from argv[5..] are
-    // parsed by the reference (v0.20.5 probes): --name/--source/--vis/
-    // --aud/--fold/--enc/--tokenizer take one value, --if-stale is boolean;
-    // a value-taking flag without its value, an unknown flag or an extra
-    // positional yields the unknown-argument error, exit 2.
+    convert(argv)
+}
+
+/// `probe` (v0.22.3 [RV]): MODEL_DIR is `argv[2]` **verbatim** — even a
+/// `--`-prefixed word is accepted as a directory name (`probe --bogus`
+/// proceeds to the checkpoint inspection naming `--bogus`). The remainder
+/// must be empty or exactly `--form FORM`; any other tail (extra
+/// positionals, other flags, a valueless `--form`) falls back to the
+/// sub-usage, exit 1. The form semantics run before the checkpoint
+/// inspection.
+fn probe(argv: &[String]) -> i32 {
+    let Some(dir) = argv.get(2) else {
+        return usage(PROBE_USAGE, 1);
+    };
+    match argv.len() {
+        3 => inspect_model(dir),
+        5 if argv[3] == "--form" => probe_form(dir, &argv[4]),
+        _ => usage(PROBE_USAGE, 1),
+    }
+}
+
+/// The `--form` value semantics shared by `probe` and `convert`: only the
+/// lowercase `qad` is recognised (the value is echoed verbatim, case
+/// preserved — `QAD`/`QQ` are unknown); `qad` trips the LFM3 guard, which
+/// names the MODEL_DIR and fires before any checkpoint inspection (the
+/// genuine LFM3 success path needs real weights — deferred, spec
+/// "Method and limitations").
+fn probe_form(dir: &str, form: &str) -> i32 {
+    usage(&form_error_body("probe", dir, form), 2)
+}
+
+/// The subcommand-carrying unknown-form message (`{infix}: unknown form
+/// {value}` — the value echoed verbatim, case preserved). One builder so
+/// the probe handler and the convert walker cannot drift apart.
+fn unknown_form_message(infix: &str, form: &str) -> String {
+    format!("{infix}: unknown form {form}")
+}
+
+/// The stderr body (with the `halogen-npu: ` prefix and trailing newline)
+/// for a `--form` verdict: the LFM3 guard for `qad`, or the unknown-form
+/// error carrying the subcommand infix (`probe: `/`convert: `). Pure so
+/// the grammar is testable without stderr capture.
+fn form_error_body(infix: &str, dir: &str, form: &str) -> String {
+    if form == "qad" {
+        LFM3_QAD_GUARD.replace("{dir}", dir)
+    } else {
+        format!("halogen-npu: {}\n", unknown_form_message(infix, form))
+    }
+}
+
+/// `convert` (v0.22.3 [RV]): needs MODEL_DIR DEVICES_DIR OUT (`argc >= 5`)
+/// else sub-usage, exit 1. The words after OUT are walked left to right by
+/// [`convert_tail`]; a shape error exits 2 naming the offending word, an
+/// invalid `--form` value exits 2 immediately (leftmost invalid value
+/// wins), and a valid `--form qad` defers to the LFM3 guard **before** the
+/// checkpoint inspection. Only when the walk is clean does the port stamp
+/// the weights file (O37) after a successful inspection.
+fn convert(argv: &[String]) -> i32 {
     if argv.len() < 5 {
         return usage(PROBE_USAGE, 1);
     }
-    if let Some(arg) = convert_unknown_argument(argv, 5) {
-        return usage(
-            &format!("halogen-npu: convert: unknown argument {arg}\n"),
-            2,
-        );
+    match convert_tail(argv) {
+        Err(error) => return usage(&format!("halogen-npu: {error}\n"), 2),
+        Ok(false) => {}
+        Ok(true) => {
+            return usage(&LFM3_QAD_GUARD.replace("{dir}", &argv[2]), 2);
+        }
     }
     // v0.20.5 [S] stamping (O37): the weights stamp (version 1) for OUT is
     // written only when the conversion proceeds — the reference emits no
@@ -445,29 +502,52 @@ fn probe_convert(argv: &[String]) -> i32 {
     code
 }
 
-/// Convert flag grammar (v0.20.5): `--name`/`--source`/`--vis`/`--aud`/
-/// `--fold`/`--enc`/`--tokenizer` take one value each, `--if-stale` is
-/// boolean. Returns the offending argument when a value-taking flag is
-/// missing its value, an unknown flag or an extra positional appears (the
-/// reference reports `halogen-npu: convert: unknown argument <arg>`,
-/// exit 2; probed against the v0.20.5 reference with the xrt-stub).
-fn convert_unknown_argument(argv: &[String], start: usize) -> Option<&str> {
-    let mut i = start;
+/// Convert tail grammar (v0.22.3 [RV], spec "probe/convert sub-grammar"):
+/// each word after the three positionals must be a known flag.
+/// `--if-stale` is boolean; `--name`/`--source`/`--vis`/`--aud`/`--fold`/
+/// `--enc`/`--tokenizer` take one value; `--form` takes one value validated
+/// inline (`qad` accepted, anything else errors immediately — the
+/// leftmost invalid value wins, e.g. `--form zz --bogus` reports the form,
+/// not the flag). A missing value, an unknown flag or a bare word errors
+/// naming the offending word itself (`convert: unknown argument <word>`,
+/// exit 2). `Ok(true)` reports that a valid `--form qad` appeared (the
+/// LFM3 guard then fires before the inspection); `Err` carries the message
+/// body without the `halogen-npu: ` prefix or trailing newline.
+///
+/// Deliberately unsimplified (spec "Divergent shapes"): the reference's
+/// treatment of `--`-prefixed words *among* the first three positionals
+/// (they fill positional slots without pairing — e.g. `convert --form qad M
+/// D O` names `D` unknown) is not reproduced here; the port only accepts
+/// the clean three-positional-then-flags shape and diverges on those
+/// interleavings.
+fn convert_tail(argv: &[String]) -> Result<bool, String> {
+    let mut qad = false;
+    let mut i = 5;
     while i < argv.len() {
         let arg = argv[i].as_str();
         match arg {
             "--if-stale" => i += 1,
+            "--form" => {
+                let Some(form) = argv.get(i + 1) else {
+                    return Err("convert: unknown argument --form".to_string());
+                };
+                if form != "qad" {
+                    return Err(unknown_form_message("convert", form));
+                }
+                qad = true;
+                i += 2;
+            }
             "--name" | "--source" | "--vis" | "--aud" | "--fold" | "--enc" | "--tokenizer" => {
                 // A missing value counts as the unknown argument itself.
-                if i + 1 >= argv.len() {
-                    return Some(arg);
+                if argv.get(i + 1).is_none() {
+                    return Err(format!("convert: unknown argument {arg}"));
                 }
                 i += 2;
             }
-            _ => return Some(arg),
+            _ => return Err(format!("convert: unknown argument {arg}")),
         }
     }
-    None
+    Ok(qad)
 }
 
 /// Checkpoint inspection (`FUN_001fad90`): every documented form exits 2 —
@@ -477,14 +557,18 @@ fn convert_unknown_argument(argv: &[String], start: usize) -> Option<&str> {
 fn inspect_model(dir: &str) -> i32 {
     let Ok(config) = fs::read_to_string(format!("{dir}/config.json")) else {
         return usage(
-            &format!("halogen-npu: {dir} holds no config.json (a Hugging Face checkpoint directory){MODEL_TAIL}\n"),
+            &format!(
+                "halogen-npu: {dir} holds no config.json (a Hugging Face checkpoint directory){MODEL_TAIL}\n"
+            ),
             2,
         );
     };
     // [RV] `model_type` from the config; absent → `unknown`.
     let model_type = json_string_field(&config, "model_type").unwrap_or("unknown");
     usage(
-        &format!("halogen-npu: {dir} is a {model_type} checkpoint (model_type {model_type}){MODEL_TAIL}\n"),
+        &format!(
+            "halogen-npu: {dir} is a {model_type} checkpoint (model_type {model_type}){MODEL_TAIL}\n"
+        ),
         2,
     )
 }
@@ -833,32 +917,99 @@ mod tests {
     }
 
     #[test]
-    fn probe_usage_matches_the_v0_20_5_reference_string() {
-        // Byte-exact v0.20.5 sub-usage (probed against the reference; the
-        // 0.18.21 form lacked the --vis/--aud groups).
+    fn probe_usage_matches_the_v0_22_3_reference_string() {
+        // Byte-exact v0.22.3 sub-usage (254 bytes + newline, captured from
+        // the reference under the xrt-stub on 2026-12-14; the v0.20.5
+        // form lacked the `[--form qad]` group).
         assert_eq!(
             PROBE_USAGE,
-            "usage: halogen-npu probe MODEL_DIR | convert MODEL_DIR DEVICES_DIR OUT [--name ID] [--source SRC] [--if-stale] [--vis DIR (a vision tower's set)] [--aud DIR (a speech encoder's set)] [--fold FILE --enc FILE --tokenizer FILE (a speech model)]\n"
+            "usage: halogen-npu probe MODEL_DIR | convert MODEL_DIR DEVICES_DIR OUT [--name ID] [--source SRC] [--if-stale] [--form qad] [--vis DIR (a vision tower's set)] [--aud DIR (a speech encoder's set)] [--fold FILE --enc FILE --tokenizer FILE (a speech model)]\n"
         );
+        assert_eq!(PROBE_USAGE.len(), 255);
     }
 
-    /// Runs the convert flag grammar over the arguments after the three
+    // -- v0.22.3 probe/convert sub-grammar ---------------------------------
+
+    /// Runs the convert tail grammar over the words after the three
     /// positionals (`convert A B C` = argv[1..5], program name included).
-    fn convert_flags(args: &[&str]) -> Option<String> {
+    fn convert_tail_flags(args: &[&str]) -> Result<bool, String> {
         let mut argv = argv(&["convert", "A", "B", "C"]);
         argv.extend(args.iter().map(|arg| (*arg).to_string()));
-        convert_unknown_argument(&argv, 5).map(str::to_string)
+        convert_tail(&argv)
     }
 
     #[test]
-    fn convert_accepts_the_vis_and_aud_flags() {
-        assert_eq!(convert_flags(&["--vis", "X"]), None);
-        assert_eq!(convert_flags(&["--aud", "Y"]), None);
-        assert_eq!(convert_flags(&["--vis", "X", "--aud", "Y"]), None);
-        assert_eq!(convert_flags(&["--aud", "Y", "--vis", "X"]), None);
-        // Combined with the other flags (probed combo).
+    fn probe_accepts_any_word_as_the_model_directory() {
+        // v0.22.3 [RV]: even a `--`-prefixed word is accepted as MODEL_DIR
+        // and proceeds to the checkpoint inspection.
+        assert_eq!(run(&argv(&["probe", "--bogus"])), 2);
+        // A valid tail shape still inspects.
+        assert_eq!(run(&argv(&["probe", "/nonexistent"])), 2);
+    }
+
+    #[test]
+    fn probe_rejects_any_other_tail_with_the_sub_usage() {
+        // Extra positionals, other flags and a valueless --form all fall
+        // back to the sub-usage, exit 1 [RV].
+        for args in [
+            vec!["probe"],
+            vec!["probe", "X", "Y"],
+            vec!["probe", "X", "--form"],
+            vec!["probe", "X", "--form", "zz", "--form", "yy"],
+            vec!["probe", "X", "--vis", "V"],
+            vec!["probe", "X", "--name", "N"],
+            vec!["probe", "X", "--if-stale"],
+        ] {
+            assert_eq!(run(&argv(&args)), 1, "{args:?}");
+        }
+    }
+
+    #[test]
+    fn probe_form_semantics() {
+        // Invalid values echo verbatim (case preserved) with the probe
+        // infix, exit 2, before any checkpoint inspection [RV].
         assert_eq!(
-            convert_flags(&[
+            form_error_body("probe", "", "zz"),
+            "halogen-npu: probe: unknown form zz\n"
+        );
+        assert_eq!(
+            form_error_body("probe", "", "QAD"),
+            "halogen-npu: probe: unknown form QAD\n"
+        );
+        // The convert infix shares the grammar [RV].
+        assert_eq!(
+            form_error_body("convert", "AA", "QQ"),
+            "halogen-npu: convert: unknown form QQ\n"
+        );
+        // The lowercase qad trips the LFM3 guard naming the model dir [RV].
+        assert_eq!(
+            form_error_body("probe", "/some/dir", "qad"),
+            "halogen-npu: /some/dir: the :qad form is LFM3-1.7B's only\n"
+        );
+        assert_eq!(
+            form_error_body("convert", "AA", "qad"),
+            "halogen-npu: AA: the :qad form is LFM3-1.7B's only\n"
+        );
+        // End to end through the dispatcher.
+        assert_eq!(run(&argv(&["probe", "/nonexistent", "--form", "zz"])), 2);
+        assert_eq!(run(&argv(&["probe", "/nonexistent", "--form", "qad"])), 2);
+    }
+
+    #[test]
+    fn convert_accepts_the_known_flag_grammar() {
+        // Pairs, the booleans and the speech trio all pass [RV]; the qad
+        // marker is reported for the LFM3 guard.
+        assert_eq!(convert_tail_flags(&["--vis", "X"]), Ok(false));
+        assert_eq!(convert_tail_flags(&["--aud", "Y"]), Ok(false));
+        assert_eq!(convert_tail_flags(&["--if-stale"]), Ok(false));
+        assert_eq!(convert_tail_flags(&["--name", "N"]), Ok(false));
+        assert_eq!(convert_tail_flags(&["--source", "S"]), Ok(false));
+        assert_eq!(
+            convert_tail_flags(&["--fold", "F", "--enc", "E", "--tokenizer", "T"]),
+            Ok(false)
+        );
+        assert_eq!(
+            convert_tail_flags(&[
                 "--name",
                 "N",
                 "--vis",
@@ -869,8 +1020,10 @@ mod tests {
                 "--source",
                 "S"
             ]),
-            None
+            Ok(false)
         );
+        assert_eq!(convert_tail_flags(&["--form", "qad"]), Ok(true));
+        assert_eq!(convert_tail_flags(&[]), Ok(false));
         // The reference still proceeds to the checkpoint inspection.
         assert_eq!(
             run(&argv(&[
@@ -888,35 +1041,83 @@ mod tests {
     }
 
     #[test]
-    fn convert_rejects_vis_or_aud_without_a_value() {
-        // Each takes one DIR; a missing value yields the unknown-argument
-        // error naming the flag (probed).
-        assert_eq!(convert_flags(&["--vis"]), Some("--vis".to_string()));
-        assert_eq!(convert_flags(&["--aud"]), Some("--aud".to_string()));
+    fn convert_rejects_malformed_tails_naming_the_offending_word() {
+        // A missing value, an unknown flag and a bare word all name
+        // themselves, exit 2 [RV].
         assert_eq!(
-            convert_flags(&["--vis", "X", "--aud"]),
-            Some("--aud".to_string())
+            convert_tail_flags(&["--vis"]),
+            Err("convert: unknown argument --vis".into())
+        );
+        assert_eq!(
+            convert_tail_flags(&["--tokenizer"]),
+            Err("convert: unknown argument --tokenizer".into())
+        );
+        assert_eq!(
+            convert_tail_flags(&["--form"]),
+            Err("convert: unknown argument --form".into())
+        );
+        assert_eq!(
+            convert_tail_flags(&["--bogus"]),
+            Err("convert: unknown argument --bogus".into())
+        );
+        assert_eq!(
+            convert_tail_flags(&["extra"]),
+            Err("convert: unknown argument extra".into())
+        );
+        assert_eq!(
+            convert_tail_flags(&["--vis", "X", "--aud"]),
+            Err("convert: unknown argument --aud".into())
         );
     }
 
     #[test]
-    fn convert_rejects_unknown_flags_and_extra_positionals() {
-        assert_eq!(convert_flags(&["--bogus"]), Some("--bogus".to_string()));
-        assert_eq!(convert_flags(&["extra"]), Some("extra".to_string()));
+    fn convert_form_validation_is_immediate_and_leftmost() {
+        // An invalid value errors during the walk (before later words are
+        // even looked at), echoing the value verbatim [RV].
+        assert_eq!(
+            convert_tail_flags(&["--form", "zz", "--bogus"]),
+            Err("convert: unknown form zz".into())
+        );
+        assert_eq!(
+            convert_tail_flags(&["--form", "QQ"]),
+            Err("convert: unknown form QQ".into())
+        );
+        // A valid qad followed by an invalid one: the walk validates each
+        // value inline, so the second (invalid) one aborts it.
+        assert_eq!(
+            convert_tail_flags(&["--form", "qad", "--form", "zz"]),
+            Err("convert: unknown form zz".into())
+        );
+        // The pure-qad tail is the LFM3-guard signal.
+        assert_eq!(convert_tail_flags(&["--form", "qad"]), Ok(true));
     }
 
     #[test]
-    fn convert_accepts_if_stale_and_the_existing_value_flags() {
-        assert_eq!(convert_flags(&["--if-stale"]), None);
-        assert_eq!(convert_flags(&["--name", "X"]), None);
-        assert_eq!(convert_flags(&["--source", "X"]), None);
+    fn convert_qad_defers_to_the_lfm3_guard_before_inspection() {
+        // `convert DIR ... --form qad` names DIR in the guard, exit 2 —
+        // even though DIR holds no config.json [RV].
         assert_eq!(
-            convert_flags(&["--fold", "F", "--enc", "E", "--tokenizer", "T"]),
-            None
+            run(&argv(&[
+                "convert",
+                "/nonexistent",
+                "/nonexistent",
+                "/nonexistent",
+                "--form",
+                "qad"
+            ])),
+            2
         );
+        // While an invalid form beats the guard (immediate validation).
         assert_eq!(
-            convert_flags(&["--tokenizer"]),
-            Some("--tokenizer".to_string())
+            run(&argv(&[
+                "convert",
+                "/nonexistent",
+                "/nonexistent",
+                "/nonexistent",
+                "--form",
+                "zz"
+            ])),
+            2
         );
     }
 }

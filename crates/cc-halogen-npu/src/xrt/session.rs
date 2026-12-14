@@ -3,9 +3,10 @@
 //! [`flash_serve-mtp-kv-npu.md`](../../../../docs/analysis/specs/flash_serve-mtp-kv-npu.md)
 //! §3.2): `xrt::device(index)` → `xrt::elf(path)` → `xrt::hw_context(dev,
 //! elf)` → `xrt::ext::kernel(ctx, name)` → `xrt::run(kernel)`, with
-//! `run::set_arg_at_index` / `run::start` / `run::wait` / `run::state` and
-//! `xrt::bo` buffer objects (create / map / sync, plus offset-sliced
-//! sub-buffers).
+//! `run::set_arg_at_index` / `run::start` / `run::wait` / `run::state`,
+//! `xrt::runlist` scheduling (the v0.22.3 catalogue additions) and `xrt::bo`
+//! buffer objects (create / map / sync, pointer wrapping, plus
+//! offset-sliced sub-buffers).
 //!
 //! Every stage is a distinct Rust type produced only by the preceding
 //! stage (`Device::load_elf` → `Elf`, `Elf::create_context` →
@@ -140,7 +141,21 @@ pub trait Backend {
     fn run_start(&self, run: Handle) -> XrtResult<()>;
     fn run_wait(&self, run: Handle, timeout_ms: u64) -> XrtResult<()>;
     fn run_state(&self, run: Handle) -> XrtResult<RunState>;
+    // v0.22.3 catalogue additions (entries 21–26).
+    fn runlist_create(&self, context: Handle) -> XrtResult<Handle>;
+    fn runlist_add(&self, list: Handle, run: Handle) -> XrtResult<()>;
+    fn runlist_execute(&self, list: Handle) -> XrtResult<()>;
+    fn runlist_wait(&self, list: Handle, timeout_ms: u64) -> XrtResult<()>;
+    fn runlist_close(&self, handle: Handle);
     fn bo_create(&self, device: Handle, size: u64, flags: BoFlags, bank: u32) -> XrtResult<Handle>;
+    fn bo_wrap(
+        &self,
+        device: Handle,
+        ptr: *mut c_void,
+        size: u64,
+        flags: BoFlags,
+        bank: u32,
+    ) -> XrtResult<Handle>;
     fn bo_slice(&self, parent: Handle, offset: u64, size: u64) -> XrtResult<Handle>;
     fn bo_close(&self, handle: Handle);
     fn bo_map(&self, bo: Handle) -> XrtResult<*mut c_void>;
@@ -327,10 +342,65 @@ impl Backend for XrtRuntime {
             .ok_or_else(|| XrtError::new("run_state", format!("unknown state value {raw}")))
     }
 
+    // v0.22.3 catalogue additions (entries 21–26) — each call follows the
+    // same alloc_slot/bound-fn contract annotated above.
+
+    fn runlist_create(&self, context: Handle) -> XrtResult<Handle> {
+        let handle = alloc_slot();
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
+        unsafe { (self.runlist_ctor)(handle, context.cast_const()) };
+        Ok(handle)
+    }
+
+    fn runlist_add(&self, list: Handle, run: Handle) -> XrtResult<()> {
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
+        unsafe { (self.runlist_add)(list, run.cast_const()) };
+        Ok(())
+    }
+
+    fn runlist_execute(&self, list: Handle) -> XrtResult<()> {
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
+        unsafe { (self.runlist_execute)(list) };
+        Ok(())
+    }
+
+    fn runlist_wait(&self, list: Handle, timeout_ms: u64) -> XrtResult<()> {
+        // The duration parameter is a const reference to the i64
+        // milliseconds value (the ffi.rs signature-modelling note).
+        let timeout_ms = i64::try_from(timeout_ms).unwrap_or(i64::MAX);
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
+        unsafe { (self.runlist_wait)(list.cast_const(), &timeout_ms) };
+        Ok(())
+    }
+
+    fn runlist_close(&self, handle: Handle) {
+        // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
+        unsafe {
+            (self.runlist_dtor)(handle);
+            free_slot(handle);
+        }
+    }
+
     fn bo_create(&self, device: Handle, size: u64, flags: BoFlags, bank: u32) -> XrtResult<Handle> {
         let handle = alloc_slot();
         // SAFETY: the handle comes from alloc_slot() and the bound fn matches the ffi.rs ABI model; see the FFI safety contract above alloc_slot.
         unsafe { (self.bo_ctor_device)(handle, device.cast_const(), size, flags.0, bank) };
+        Ok(handle)
+    }
+
+    fn bo_wrap(
+        &self,
+        device: Handle,
+        ptr: *mut c_void,
+        size: u64,
+        flags: BoFlags,
+        bank: u32,
+    ) -> XrtResult<Handle> {
+        let handle = alloc_slot();
+        // SAFETY: the handle comes from alloc_slot(), the bound fn matches
+        // the ffi.rs ABI model and `ptr` outlives the synchronous call that
+        // consumes it; see the FFI safety contract above alloc_slot.
+        unsafe { (self.bo_ctor_pointer)(handle, device.cast_const(), ptr, size, flags.0, bank) };
         Ok(handle)
     }
 
@@ -427,6 +497,26 @@ impl<'a> Device<'a> {
             offset: 0,
         })
     }
+
+    /// `xrt::bo::bo(device, ptr, size, flags, bank)` (v0.22.3 catalogue
+    /// entry 26) — wraps an existing pointer as a buffer object. The
+    /// ownership-transfer semantics are XRT-defined and unverifiable on
+    /// this host (spec deferral); the port hands the pointer to XRT and
+    /// the resulting [`Bo`] closes like any other.
+    pub fn wrap_bo<'s>(
+        &'s self,
+        ptr: *mut c_void,
+        size: u64,
+        flags: BoFlags,
+        bank: u32,
+    ) -> XrtResult<Bo<'s>> {
+        Ok(Bo {
+            backend: self.backend,
+            handle: self.backend.bo_wrap(self.handle, ptr, size, flags, bank)?,
+            size,
+            offset: 0,
+        })
+    }
 }
 
 impl Drop for Device<'_> {
@@ -483,6 +573,17 @@ impl<'a> HwContext<'a> {
             context: self.handle,
             name: name.to_string(),
             handle: self.backend.kernel_bind(self.handle, name)?,
+        })
+    }
+
+    /// `xrt::runlist(hw_context)` — creates a run list scheduled on this
+    /// context (v0.22.3 catalogue entries 21–25).
+    pub fn runlist<'s>(&'s self) -> XrtResult<RunList<'s>> {
+        Ok(RunList {
+            backend: self.backend,
+            handle: self.backend.runlist_create(self.handle)?,
+            runs: Vec::new(),
+            executed: false,
         })
     }
 }
@@ -626,11 +727,92 @@ impl Drop for Run<'_> {
     }
 }
 
-/// `xrt::bo` — a buffer object (catalogue entries 15–20). A root buffer is
-/// created with [`Device::alloc_bo`]; [`Bo::slice`] produces offset-sliced
-/// sub-buffers (the `xrt::bo(existing, offset, size)` constructor) for the
-/// one-bo-per-tensor weight-blob carving the spec describes. Dropping it
-/// runs `~bo()`.
+/// `xrt::runlist(hw_context)` — a schedulable run list (v0.22.3 catalogue
+/// entries 21–25). The state guards mirror the [`Run`] lifecycle's style
+/// (add before execute, execute once, wait after execute), but unlike the
+/// `Run` guards — which the decompiled launcher (`FUN_001afec0`) evidences
+/// — these are the port's **modelled invariants**: the reference's runlist
+/// call semantics are unverifiable on this host (no XRT; spec "Method and
+/// limitations" deferral). Dropping it runs `~runlist()`. Declare a
+/// `RunList` **after** the runs it schedules so Rust's reverse-declaration
+/// drop order disposes the schedule before the run objects die (the
+/// stored run handles are not lifetime-tied — see `runs`).
+pub struct RunList<'a> {
+    backend: &'a dyn Backend,
+    handle: Handle,
+    /// The added runs as raw handles. Same dangling-handle caveat as
+    /// [`Run::args`]: the stored handle is not lifetime-tied to the `Run`
+    /// it came from, and the vector is only read back via
+    /// [`RunList::added_runs`].
+    runs: Vec<Handle>,
+    executed: bool,
+}
+
+impl<'a> RunList<'a> {
+    pub fn handle(&self) -> Handle {
+        self.handle
+    }
+
+    /// The number of runs added to the schedule.
+    pub fn added_runs(&self) -> usize {
+        self.runs.len()
+    }
+
+    /// Whether [`RunList::execute`] has run.
+    pub fn executed(&self) -> bool {
+        self.executed
+    }
+
+    /// `xrt::runlist::add(run)` — appends a run to the schedule. Rejected
+    /// once executed (a submitted schedule cannot grow).
+    pub fn add(&mut self, run: &Run<'_>) -> XrtResult<()> {
+        if self.executed {
+            return Err(XrtError::new(
+                "runlist_add",
+                "cannot add to an executed runlist",
+            ));
+        }
+        self.backend.runlist_add(self.handle, run.handle())?;
+        self.runs.push(run.handle());
+        Ok(())
+    }
+
+    /// `xrt::runlist::execute()` — submits the schedule. Requires at least
+    /// one added run and cannot repeat.
+    pub fn execute(&mut self) -> XrtResult<()> {
+        if self.executed {
+            return Err(XrtError::new("runlist_execute", "runlist already executed"));
+        }
+        if self.runs.is_empty() {
+            return Err(XrtError::new("runlist_execute", "no runs added"));
+        }
+        self.backend.runlist_execute(self.handle)?;
+        self.executed = true;
+        Ok(())
+    }
+
+    /// `xrt::runlist::wait(timeout)` — waits up to `timeout_ms` for the
+    /// schedule. Requires [`RunList::execute`].
+    pub fn wait(&self, timeout_ms: u64) -> XrtResult<()> {
+        if !self.executed {
+            return Err(XrtError::new("runlist_wait", "runlist not executed"));
+        }
+        self.backend.runlist_wait(self.handle, timeout_ms)
+    }
+}
+
+impl Drop for RunList<'_> {
+    fn drop(&mut self) {
+        self.backend.runlist_close(self.handle);
+    }
+}
+
+/// `xrt::bo` — a buffer object (catalogue entries 15–20, plus the v0.22.3
+/// pointer-constructor wrap of entry 26 via [`Device::wrap_bo`]). A root
+/// buffer is created with [`Device::alloc_bo`]; [`Bo::slice`] produces
+/// offset-sliced sub-buffers (the `xrt::bo(existing, offset, size)`
+/// constructor) for the one-bo-per-tensor weight-blob carving the spec
+/// describes. Dropping it runs `~bo()`.
 pub struct Bo<'a> {
     backend: &'a dyn Backend,
     handle: Handle,
@@ -833,6 +1015,27 @@ impl Backend for Fake {
         Ok(self.state.get().unwrap_or(RunState::Running))
     }
 
+    fn runlist_create(&self, _context: Handle) -> XrtResult<Handle> {
+        self.record("runlist_create", "runlist_create".to_string())?;
+        Ok(self.fresh_handle())
+    }
+
+    fn runlist_add(&self, _list: Handle, run: Handle) -> XrtResult<()> {
+        self.record("runlist_add", format!("runlist_add({run:p})"))
+    }
+
+    fn runlist_execute(&self, _list: Handle) -> XrtResult<()> {
+        self.record("runlist_execute", "runlist_execute".to_string())
+    }
+
+    fn runlist_wait(&self, _list: Handle, timeout_ms: u64) -> XrtResult<()> {
+        self.record("runlist_wait", format!("runlist_wait({timeout_ms})"))
+    }
+
+    fn runlist_close(&self, handle: Handle) {
+        let _ = self.record("runlist_close", format!("runlist_close({handle:p})"));
+    }
+
     fn bo_create(
         &self,
         _device: Handle,
@@ -841,6 +1044,18 @@ impl Backend for Fake {
         _bank: u32,
     ) -> XrtResult<Handle> {
         self.record("bo_create", format!("bo_create({size})"))?;
+        Ok(self.fresh_handle())
+    }
+
+    fn bo_wrap(
+        &self,
+        _device: Handle,
+        ptr: *mut c_void,
+        size: u64,
+        _flags: BoFlags,
+        _bank: u32,
+    ) -> XrtResult<Handle> {
+        self.record("bo_wrap", format!("bo_wrap({ptr:p},{size})"))?;
         Ok(self.fresh_handle())
     }
 
@@ -1147,5 +1362,153 @@ mod tests {
         assert_eq!(RunState::Completed.as_raw(), 1);
         assert_eq!(SyncDirection::HostToDevice.as_raw(), 3);
         assert_eq!(SyncDirection::DeviceToHost.as_raw(), 4);
+    }
+
+    // -- v0.22.3 catalogue additions: runlist + bo pointer wrap ------------
+
+    #[test]
+    fn runlist_schedules_added_runs_and_closes_on_drop() {
+        let fake = Fake::ok();
+        {
+            let device = Device::open(0, &fake).unwrap();
+            let elf = device.load_elf("kernel.elf").unwrap();
+            let context = elf.create_context().unwrap();
+            let kernel = context.kernel("mlm").unwrap();
+            let mut run = kernel.create_run().unwrap();
+            let bo = device.alloc_bo(16, BoFlags::NORMAL, 0).unwrap();
+            run.set_arg(0, &bo).unwrap();
+            let mut list = context.runlist().unwrap();
+            assert_eq!(list.added_runs(), 0);
+            list.add(&run).unwrap();
+            assert_eq!(list.added_runs(), 1);
+            assert!(!list.executed());
+            list.execute().unwrap();
+            assert!(list.executed());
+            list.wait(1000).unwrap();
+        }
+        let calls = fake.calls();
+        // The schedule ran in order, and the list closed first among the
+        // destructors (it was declared last, so it drops first — before
+        // the bo/run/kernel/context/device).
+        let position = |name: &str| {
+            calls
+                .iter()
+                .position(|call| call.starts_with(name))
+                .unwrap_or_else(|| panic!("{name} not recorded"))
+        };
+        assert!(position("runlist_create") < position("runlist_add"));
+        assert!(position("runlist_add") < position("runlist_execute"));
+        assert!(position("runlist_execute") < position("runlist_wait"));
+        assert!(position("runlist_wait") < position("runlist_close"));
+    }
+
+    #[test]
+    fn runlist_enforces_the_modelled_transitions() {
+        // The guards are the port's modelled invariants (the reference's
+        // runlist semantics are unverifiable on this host — spec deferral).
+        let fake = Fake::ok();
+        let device = Device::open(0, &fake).unwrap();
+        let elf = device.load_elf("kernel.elf").unwrap();
+        let context = elf.create_context().unwrap();
+        let kernel = context.kernel("mlm").unwrap();
+        let run = kernel.create_run().unwrap();
+        let mut list = context.runlist().unwrap();
+        // Wait before execute, and execute with no runs, are refused.
+        assert_eq!(
+            list.wait(10),
+            Err(XrtError::new("runlist_wait", "runlist not executed"))
+        );
+        assert_eq!(
+            list.execute(),
+            Err(XrtError::new("runlist_execute", "no runs added"))
+        );
+        list.add(&run).unwrap();
+        list.execute().unwrap();
+        // A submitted schedule cannot grow, and execute cannot repeat.
+        assert_eq!(
+            list.add(&run),
+            Err(XrtError::new(
+                "runlist_add",
+                "cannot add to an executed runlist"
+            ))
+        );
+        assert_eq!(
+            list.execute(),
+            Err(XrtError::new("runlist_execute", "runlist already executed"))
+        );
+        // Exactly one runlist_execute reached the backend.
+        assert_eq!(
+            fake.calls()
+                .iter()
+                .filter(|call| call.as_str() == "runlist_execute")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn runlist_failures_propagate_per_stage() {
+        for stage in [
+            "runlist_create",
+            "runlist_add",
+            "runlist_execute",
+            "runlist_wait",
+        ] {
+            let fake = Fake::failing(stage);
+            let device = Device::open(0, &fake).unwrap();
+            let elf = device.load_elf("kernel.elf").unwrap();
+            let context = elf.create_context().unwrap();
+            let kernel = context.kernel("mlm").unwrap();
+            let run = kernel.create_run().unwrap();
+            match stage {
+                "runlist_create" => assert_eq!(
+                    context.runlist().err(),
+                    Some(XrtError::new("runlist_create", "injected failure"))
+                ),
+                "runlist_add" => {
+                    let mut list = context.runlist().unwrap();
+                    assert_eq!(
+                        list.add(&run),
+                        Err(XrtError::new("runlist_add", "injected failure"))
+                    );
+                    // The failed add was not recorded, so execute still refuses.
+                    assert_eq!(list.added_runs(), 0);
+                    assert!(list.execute().is_err());
+                }
+                "runlist_execute" => {
+                    let mut list = context.runlist().unwrap();
+                    list.add(&run).unwrap();
+                    assert_eq!(
+                        list.execute(),
+                        Err(XrtError::new("runlist_execute", "injected failure"))
+                    );
+                    // A failed submit left the list unexecuted (wait refuses).
+                    assert!(!list.executed());
+                    assert!(list.wait(1).is_err());
+                }
+                // The remaining stage is "runlist_wait".
+                _ => {
+                    let mut list = context.runlist().unwrap();
+                    list.add(&run).unwrap();
+                    list.execute().unwrap();
+                    assert_eq!(
+                        list.wait(1),
+                        Err(XrtError::new("runlist_wait", "injected failure"))
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn bo_wrap_records_the_pointer_and_size() {
+        let fake = Fake::ok();
+        let device = Device::open(0, &fake).unwrap();
+        let mut buffer = [0u8; 64];
+        let wrapped = device
+            .wrap_bo(buffer.as_mut_ptr().cast(), 64, BoFlags::NORMAL, 0)
+            .unwrap();
+        assert_eq!((wrapped.size(), wrapped.offset()), (64, 0));
+        assert!(fake.calls().iter().any(|call| call.starts_with("bo_wrap(")));
     }
 }

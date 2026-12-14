@@ -1,9 +1,13 @@
 //! AMD XRT integration for the `halogen-npu` engine paths (Phase 7).
 //!
 //! The reference binary `DT_NEEDED`s `libxrt_coreutil.so.2` (AMD XRT); the
-//! complete import surface — 20 `xrt::` symbols + 2 `_ITM_*` hooks — is
-//! frozen in
-//! [npu/xrt-imported-symbols.json](../../../../docs/analysis/evidence/flash_serve/npu/xrt-imported-symbols.json).
+//! complete import surface — 26 `xrt::` symbols + 2 `_ITM_*` hooks — has
+//! its original 20 + 2 frozen in
+//! [npu/xrt-imported-symbols.json](../../../../docs/analysis/evidence/flash_serve/npu/xrt-imported-symbols.json)
+//! (the 0.18.21-era evidence); catalogue entries 21–26 (five `xrt::runlist`
+//! methods + the `xrt::bo` pointer constructor — present by v0.20.5, whose
+//! import surface is identical to v0.22.3's) were recovered from the
+//! v0.22.3 binary's `UND` imports (spec "Baseline change").
 //! This module ports that surface:
 //!
 //! * [`ffi`] — the hand-written `extern "C"` declarations (mangled
@@ -37,8 +41,8 @@ use std::sync::OnceLock;
 
 pub use ffi::XrtRuntime;
 pub use session::{
-    Backend, Bo, BoFlags, Device, Elf, HwContext, Kernel, Run, RunState, SyncDirection, XrtError,
-    XrtResult,
+    Backend, Bo, BoFlags, Device, Elf, HwContext, Kernel, Run, RunList, RunState, SyncDirection,
+    XrtError, XrtResult,
 };
 
 /// The process-wide XRT runtime probe (dlopen once, cached — the

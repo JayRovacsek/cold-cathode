@@ -3,13 +3,16 @@
 //! [`halogen-npu.md`](../../../../docs/analysis/specs/halogen-npu.md),
 //! [npu/xrt-imported-symbols.json](../../../../docs/analysis/evidence/flash_serve/npu/xrt-imported-symbols.json)).
 //!
-//! The catalogue lists 20 `xrt::` C++ symbols (+2 `_ITM_*` clone-table
-//! hooks). C++ symbols are mangled, so every entry point is declared with
-//! `#[link_name]` set to the exact mangled name from the catalogue — the
-//! same pattern as `cc-flash-serve`'s `hip.rs` mangled `hipblaslt_ext::`
-//! helpers. The library is loaded dlopen-style at runtime; when it cannot
-//! be loaded (the usual case — see the module docs of [`crate::xrt`]) the
-//! port takes the documented no-device path.
+//! The catalogue lists 26 `xrt::` C++ symbols (+2 `_ITM_*` clone-table
+//! hooks). The v0.22.3 reference import surface adds five `xrt::runlist`
+//! methods and the `xrt::bo` pointer constructor to the original 20
+//! (catalogue entries 21–26); the 0.18.21-era evidence JSON is a frozen
+//! subset of that. C++ symbols are mangled, so every entry point is
+//! declared with `#[link_name]` set to the exact mangled name from the
+//! catalogue — the same pattern as `cc-flash-serve`'s `hip.rs` mangled
+//! `hipblaslt_ext::` helpers. The library is loaded dlopen-style at
+//! runtime; when it cannot be loaded (the usual case — see the module docs
+//! of [`crate::xrt`]) the port takes the documented no-device path.
 //!
 //! Signature modelling notes (mirroring the `hip.rs` precedent of declaring
 //! the surface for completeness): C++ references are modelled as pointers;
@@ -35,16 +38,16 @@ extern "C" {
     pub fn dlclose(handle: *mut c_void) -> c_int;
 }
 
-/// The 20 `xrt::` symbols of the import catalogue (the JSON's order):
-/// `(demangled signature, mangled link name)` pairs. The mangled names are
-/// the ones the reference binary imports (cross-checked against
-/// [the xrt-stub](../../../../docs/analysis/evidence/halogen-npu/xrt-stub/libxrt_coreutil-stub.c)
+/// The 26 `xrt::` symbols of the v0.22.3 import catalogue:
+/// `(demangled signature, mangled link name)` pairs. Entries 1–20 are the
+/// original surface (the evidence JSON's order); entries 21–26 were added
+/// for v0.22.3 (five `xrt::runlist` methods + the `xrt::bo` pointer
+/// constructor — lazy binding hid them on the CLI paths until now). The
+/// mangled names are the ones the reference binary imports (cross-checked
+/// against [the xrt-stub](../../../../docs/analysis/evidence/halogen-npu/xrt-stub/libxrt_coreutil-stub.c)
 /// by `ffi_surface_matches_the_import_catalogue`).
-pub const XRT_SYMBOLS: [(&str, &str); 20] = [
-    (
-        "xrt::device::device(unsigned int)",
-        "_ZN3xrt6deviceC1Ej",
-    ),
+pub const XRT_SYMBOLS: [(&str, &str); 26] = [
+    ("xrt::device::device(unsigned int)", "_ZN3xrt6deviceC1Ej"),
     ("xrt::device::~device()", "_ZN3xrt6deviceD1Ev"),
     (
         "xrt::device::get_info_std(xrt::info::device, xrt::detail::abi const&) const",
@@ -94,6 +97,25 @@ pub const XRT_SYMBOLS: [(&str, &str); 20] = [
         "_ZN3xrt2bo4syncE18xclBOSyncDirectionmm",
     ),
     ("xrt::bo::size() const", "_ZNK3xrt2bo4sizeEv"),
+    // --- v0.22.3 additions (entries 21–26) -------------------------------
+    (
+        "xrt::runlist::runlist(xrt::hw_context const&)",
+        "_ZN3xrt7runlistC1ERKNS_10hw_contextE",
+    ),
+    (
+        "xrt::runlist::add(xrt::run const&)",
+        "_ZN3xrt7runlist3addERKNS_3runE",
+    ),
+    ("xrt::runlist::execute()", "_ZN3xrt7runlist7executeEv"),
+    ("xrt::runlist::~runlist()", "_ZN3xrt7runlistD1Ev"),
+    (
+        "xrt::runlist::wait(std::chrono::duration<long, std::ratio<1l, 1000l>> const&) const",
+        "_ZNK3xrt7runlist4waitERKNSt6chrono8durationIlSt5ratioILl1ELl1000EEEE",
+    ),
+    (
+        "xrt::bo::bo(xrt::device const&, void*, unsigned long, xrt::bo::flags, unsigned int)",
+        "_ZN3xrt2boC1ERKNS_6deviceEPvmNS0_5flagsEj",
+    ),
 ];
 
 /// The 2 `_ITM_*` clone-table hooks of the catalogue (normally libgcc weak
@@ -101,7 +123,7 @@ pub const XRT_SYMBOLS: [(&str, &str); 20] = [
 /// They carry no API surface, so they are catalogued but not declared.
 pub const ITM_SYMBOLS: [&str; 2] = ["_ITM_deregisterTMCloneTable", "_ITM_registerTMCloneTable"];
 
-// --- the 20 `xrt::` entry points (the catalogue's exact mangled names) ----
+// --- the 26 `xrt::` entry points (the catalogue's exact mangled names) ----
 
 extern "C" {
     // xrt::device
@@ -197,11 +219,51 @@ extern "C" {
     /// `xrt::bo::size() const`.
     #[link_name = "_ZNK3xrt2bo4sizeEv"]
     pub fn bo_size(bo: *const c_void) -> u64;
+
+    // xrt::runlist (v0.22.3 additions — catalogue entries 21–25)
+
+    /// `xrt::runlist::runlist(xrt::hw_context const&)` — creates a run
+    /// list scheduled on the context.
+    #[link_name = "_ZN3xrt7runlistC1ERKNS_10hw_contextE"]
+    pub fn runlist_ctor(list: *mut c_void, context: *const c_void);
+    /// `xrt::runlist::add(xrt::run const&)` — appends a run to the
+    /// schedule.
+    #[link_name = "_ZN3xrt7runlist3addERKNS_3runE"]
+    pub fn runlist_add(list: *mut c_void, run: *const c_void);
+    /// `xrt::runlist::execute()` — submits the schedule.
+    #[link_name = "_ZN3xrt7runlist7executeEv"]
+    pub fn runlist_execute(list: *mut c_void);
+    /// `xrt::runlist::~runlist()`.
+    #[link_name = "_ZN3xrt7runlistD1Ev"]
+    pub fn runlist_dtor(list: *mut c_void);
+    /// `xrt::runlist::wait(std::chrono::duration<long, milli> const&) const`
+    /// — the duration (milliseconds) is passed by const reference, exactly
+    /// as for `run_wait`.
+    #[link_name = "_ZNK3xrt7runlist4waitERKNSt6chrono8durationIlSt5ratioILl1ELl1000EEEE"]
+    pub fn runlist_wait(list: *const c_void, timeout_ms: *const i64);
+
+    // xrt::bo pointer constructor (v0.22.3 addition — catalogue entry 26)
+
+    /// `xrt::bo::bo(xrt::device const&, void*, unsigned long,
+    /// xrt::bo::flags, unsigned int)` — wraps an existing pointer as a
+    /// buffer object.
+    #[link_name = "_ZN3xrt2boC1ERKNS_6deviceEPvmNS0_5flagsEj"]
+    pub fn bo_ctor_pointer(
+        bo: *mut c_void,
+        device: *const c_void,
+        ptr: *mut c_void,
+        size: u64,
+        flags: c_uint,
+        bank: c_uint,
+    );
 }
 
-/// The 20 resolved entry points of [`XRT_SYMBOLS`], loaded dlopen-style
+/// The 26 resolved entry points of [`XRT_SYMBOLS`], loaded dlopen-style
 /// (the `cc-flash-serve` `hip.rs` pattern). Any missing symbol yields
 /// `None` from [`XrtRuntime::open`] — the port then treats XRT as absent.
+/// (Against the 0.18.21-era stub — 20 `xrt::` symbols — the six v0.22.3
+/// additions would be missing and the probe would report absent; the
+/// rebuilt stub defines all 28.)
 #[derive(Clone, Copy)]
 pub struct XrtRuntime {
     pub device_ctor: unsafe extern "C" fn(*mut c_void, c_uint),
@@ -224,6 +286,14 @@ pub struct XrtRuntime {
     pub bo_map: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
     pub bo_sync: unsafe extern "C" fn(*mut c_void, c_uint, u64, u64),
     pub bo_size: unsafe extern "C" fn(*const c_void) -> u64,
+    // v0.22.3 additions (catalogue entries 21–26).
+    pub runlist_ctor: unsafe extern "C" fn(*mut c_void, *const c_void),
+    pub runlist_add: unsafe extern "C" fn(*mut c_void, *const c_void),
+    pub runlist_execute: unsafe extern "C" fn(*mut c_void),
+    pub runlist_dtor: unsafe extern "C" fn(*mut c_void),
+    pub runlist_wait: unsafe extern "C" fn(*const c_void, *const i64),
+    pub bo_ctor_pointer:
+        unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void, u64, c_uint, c_uint),
 }
 
 /// Resolves `symbol` from an open library handle as the function-pointer
@@ -267,26 +337,130 @@ impl XrtRuntime {
             return None;
         }
         Some(Self {
-            device_ctor: bind!(handle, "_ZN3xrt6deviceC1Ej", unsafe extern "C" fn(*mut c_void, c_uint)),
-            device_dtor: bind!(handle, "_ZN3xrt6deviceD1Ev", unsafe extern "C" fn(*mut c_void)),
-            device_get_info_std: bind!(handle, "_ZNK3xrt6device12get_info_stdENS_4info6deviceERKNS_6detail3abiE", unsafe extern "C" fn(*const c_void, c_uint, *const c_void)),
-            elf_ctor: bind!(handle, "_ZN3xrt3elfC1ERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE", unsafe extern "C" fn(*mut c_void, *const c_char)),
-            hw_context_ctor: bind!(handle, "_ZN3xrt10hw_contextC1ERKNS_6deviceERKNS_3elfE", unsafe extern "C" fn(*mut c_void, *const c_void, *const c_void)),
-            hw_context_dtor: bind!(handle, "_ZN3xrt10hw_contextD1Ev", unsafe extern "C" fn(*mut c_void)),
-            ext_kernel_ctor: bind!(handle, "_ZN3xrt3ext6kernelC1ERKNS_10hw_contextERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE", unsafe extern "C" fn(*mut c_void, *const c_void, *const c_char)),
-            kernel_dtor: bind!(handle, "_ZN3xrt6kernelD2Ev", unsafe extern "C" fn(*mut c_void)),
-            run_ctor: bind!(handle, "_ZN3xrt3runC1ERKNS_6kernelE", unsafe extern "C" fn(*mut c_void, *const c_void)),
+            device_ctor: bind!(
+                handle,
+                "_ZN3xrt6deviceC1Ej",
+                unsafe extern "C" fn(*mut c_void, c_uint)
+            ),
+            device_dtor: bind!(
+                handle,
+                "_ZN3xrt6deviceD1Ev",
+                unsafe extern "C" fn(*mut c_void)
+            ),
+            device_get_info_std: bind!(
+                handle,
+                "_ZNK3xrt6device12get_info_stdENS_4info6deviceERKNS_6detail3abiE",
+                unsafe extern "C" fn(*const c_void, c_uint, *const c_void)
+            ),
+            elf_ctor: bind!(
+                handle,
+                "_ZN3xrt3elfC1ERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE",
+                unsafe extern "C" fn(*mut c_void, *const c_char)
+            ),
+            hw_context_ctor: bind!(
+                handle,
+                "_ZN3xrt10hw_contextC1ERKNS_6deviceERKNS_3elfE",
+                unsafe extern "C" fn(*mut c_void, *const c_void, *const c_void)
+            ),
+            hw_context_dtor: bind!(
+                handle,
+                "_ZN3xrt10hw_contextD1Ev",
+                unsafe extern "C" fn(*mut c_void)
+            ),
+            ext_kernel_ctor: bind!(
+                handle,
+                "_ZN3xrt3ext6kernelC1ERKNS_10hw_contextERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE",
+                unsafe extern "C" fn(*mut c_void, *const c_void, *const c_char)
+            ),
+            kernel_dtor: bind!(
+                handle,
+                "_ZN3xrt6kernelD2Ev",
+                unsafe extern "C" fn(*mut c_void)
+            ),
+            run_ctor: bind!(
+                handle,
+                "_ZN3xrt3runC1ERKNS_6kernelE",
+                unsafe extern "C" fn(*mut c_void, *const c_void)
+            ),
             run_dtor: bind!(handle, "_ZN3xrt3runD1Ev", unsafe extern "C" fn(*mut c_void)),
-            run_set_arg_at_index: bind!(handle, "_ZN3xrt3run16set_arg_at_indexEiRKNS_2boE", unsafe extern "C" fn(*mut c_void, c_int, *const c_void)),
-            run_start: bind!(handle, "_ZN3xrt3run5startEv", unsafe extern "C" fn(*mut c_void)),
-            run_wait: bind!(handle, "_ZNK3xrt3run4waitERKNSt6chrono8durationIlSt5ratioILl1ELl1000EEEE", unsafe extern "C" fn(*const c_void, *const i64)),
-            run_state: bind!(handle, "_ZNK3xrt3run5stateEv", unsafe extern "C" fn(*const c_void) -> c_uint),
-            bo_ctor_device: bind!(handle, "_ZN3xrt2boC1ERKNS_6deviceEmNS0_5flagsEj", unsafe extern "C" fn(*mut c_void, *const c_void, u64, c_uint, c_uint)),
-            bo_ctor_sub: bind!(handle, "_ZN3xrt2boC1ERKS0_mm", unsafe extern "C" fn(*mut c_void, *const c_void, u64, u64)),
+            run_set_arg_at_index: bind!(
+                handle,
+                "_ZN3xrt3run16set_arg_at_indexEiRKNS_2boE",
+                unsafe extern "C" fn(*mut c_void, c_int, *const c_void)
+            ),
+            run_start: bind!(
+                handle,
+                "_ZN3xrt3run5startEv",
+                unsafe extern "C" fn(*mut c_void)
+            ),
+            run_wait: bind!(
+                handle,
+                "_ZNK3xrt3run4waitERKNSt6chrono8durationIlSt5ratioILl1ELl1000EEEE",
+                unsafe extern "C" fn(*const c_void, *const i64)
+            ),
+            run_state: bind!(
+                handle,
+                "_ZNK3xrt3run5stateEv",
+                unsafe extern "C" fn(*const c_void) -> c_uint
+            ),
+            bo_ctor_device: bind!(
+                handle,
+                "_ZN3xrt2boC1ERKNS_6deviceEmNS0_5flagsEj",
+                unsafe extern "C" fn(*mut c_void, *const c_void, u64, c_uint, c_uint)
+            ),
+            bo_ctor_sub: bind!(
+                handle,
+                "_ZN3xrt2boC1ERKS0_mm",
+                unsafe extern "C" fn(*mut c_void, *const c_void, u64, u64)
+            ),
             bo_dtor: bind!(handle, "_ZN3xrt2boD1Ev", unsafe extern "C" fn(*mut c_void)),
-            bo_map: bind!(handle, "_ZN3xrt2bo3mapEv", unsafe extern "C" fn(*mut c_void) -> *mut c_void),
-            bo_sync: bind!(handle, "_ZN3xrt2bo4syncE18xclBOSyncDirectionmm", unsafe extern "C" fn(*mut c_void, c_uint, u64, u64)),
-            bo_size: bind!(handle, "_ZNK3xrt2bo4sizeEv", unsafe extern "C" fn(*const c_void) -> u64),
+            bo_map: bind!(
+                handle,
+                "_ZN3xrt2bo3mapEv",
+                unsafe extern "C" fn(*mut c_void) -> *mut c_void
+            ),
+            bo_sync: bind!(
+                handle,
+                "_ZN3xrt2bo4syncE18xclBOSyncDirectionmm",
+                unsafe extern "C" fn(*mut c_void, c_uint, u64, u64)
+            ),
+            bo_size: bind!(
+                handle,
+                "_ZNK3xrt2bo4sizeEv",
+                unsafe extern "C" fn(*const c_void) -> u64
+            ),
+            // v0.22.3 additions — the same `bind!` contract applies (each
+            // transmute's SAFETY note covers them collectively).
+            runlist_ctor: bind!(
+                handle,
+                "_ZN3xrt7runlistC1ERKNS_10hw_contextE",
+                unsafe extern "C" fn(*mut c_void, *const c_void)
+            ),
+            runlist_add: bind!(
+                handle,
+                "_ZN3xrt7runlist3addERKNS_3runE",
+                unsafe extern "C" fn(*mut c_void, *const c_void)
+            ),
+            runlist_execute: bind!(
+                handle,
+                "_ZN3xrt7runlist7executeEv",
+                unsafe extern "C" fn(*mut c_void)
+            ),
+            runlist_dtor: bind!(
+                handle,
+                "_ZN3xrt7runlistD1Ev",
+                unsafe extern "C" fn(*mut c_void)
+            ),
+            runlist_wait: bind!(
+                handle,
+                "_ZNK3xrt7runlist4waitERKNSt6chrono8durationIlSt5ratioILl1ELl1000EEEE",
+                unsafe extern "C" fn(*const c_void, *const i64)
+            ),
+            bo_ctor_pointer: bind!(
+                handle,
+                "_ZN3xrt2boC1ERKNS_6deviceEPvmNS0_5flagsEj",
+                unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void, u64, c_uint, c_uint)
+            ),
         })
     }
 
@@ -321,7 +495,7 @@ mod tests {
 
     #[test]
     fn ffi_surface_matches_the_import_catalogue() {
-        assert_eq!(XRT_SYMBOLS.len(), 20);
+        assert_eq!(XRT_SYMBOLS.len(), 26);
         assert_eq!(ITM_SYMBOLS.len(), 2);
         // Every catalogued mangled name must appear exactly once as a
         // `#[link_name]` declaration, and no undeclared names may exist
@@ -354,16 +528,46 @@ mod tests {
     fn catalogue_matches_the_evidence() {
         // Cross-check against the evidence JSON and the stub C source. The
         // nix build's source filter excludes docs/, so the check is
-        // best-effort there (same policy as the hip.rs tests).
+        // best-effort there (same policy as the hip.rs tests). The JSON is
+        // the frozen 0.18.21-era surface (20 `xrt::` symbols); the
+        // catalogue has legitimately grown since (v0.22.3 adds entries
+        // 21–26), so the direction checked is evidence ⊆ catalogue — a
+        // catalogued symbol disappearing or being renamed still fails.
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/analysis/evidence");
         let json_path = format!("{root}/flash_serve/npu/xrt-imported-symbols.json");
         if let Ok(json) = std::fs::read_to_string(json_path) {
-            for (demangled, _) in XRT_SYMBOLS {
-                assert!(
-                    json.contains(&format!("\"{demangled}\"")),
-                    "catalogued signature {demangled} is not in the evidence JSON"
-                );
+            // Scan only the `xrt_symbols` array (the JSON's prose fields
+            // also mention `xrt::` names).
+            let Some((_, after_key)) = json.split_once("\"xrt_symbols\"") else {
+                panic!("the evidence JSON has no xrt_symbols array");
+            };
+            let Some((_, arr)) = after_key.split_once('[') else {
+                panic!("the evidence JSON's xrt_symbols is not an array");
+            };
+            let Some((arr_body, _)) = arr.split_once(']') else {
+                panic!("unterminated xrt_symbols array");
+            };
+            let mut checked = 0;
+            let mut rest = arr_body;
+            while let Some((_, tail)) = rest.split_once('"') {
+                let Some((name, tail)) = tail.split_once('"') else {
+                    break;
+                };
+                if ITM_SYMBOLS.contains(&name) {
+                    // The clone-table hooks are asserted below.
+                } else {
+                    checked += 1;
+                    assert!(
+                        XRT_SYMBOLS.iter().any(|(demangled, _)| *demangled == name),
+                        "evidence JSON symbol {name} is missing from the catalogue"
+                    );
+                }
+                rest = tail;
             }
+            assert!(
+                checked >= 20,
+                "the evidence JSON yielded too few xrt:: symbols to be meaningful"
+            );
             for symbol in ITM_SYMBOLS {
                 assert!(
                     json.contains(&format!("\"{symbol}\"")),

@@ -17,7 +17,10 @@
 # the stub is inert for the Rust subject (its deps resolve via RUNPATH).
 #
 # Ground truth: docs/analysis/evidence/halogen-npu/cli-probes.txt (46 captured
-# invocations) plus the Phase 4 re-probe of every live case below.
+# invocations) plus the Phase 4 re-probe of every live case below, and the
+# v0.22.3 re-probe of 2026-12-14 (every argument shape re-captured from the
+# v0.20.5 and v0.22.3 store binaries under the rebuilt xrt-stub — the only
+# drift is the probe/convert sub-grammar; see the spec's "Baseline change").
 
 # ---------------------------------------------------------------------------
 # top-level usage — main usage to stderr, exit 1 (no --help/--version handler)
@@ -185,42 +188,42 @@ env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
 [[case]]
 name = "probe"
 mode = "probe"
-spec = "Flag tables — probe/convert (probe no DIR row, sub-usage exit 1)"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): probe tail rule (no DIR row → sub-usage, which gained `[--form qad]` in v0.22.3)"
 args = ["probe"]
 env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
 
 [[case]]
 name = "convert"
 mode = "probe"
-spec = "Flag tables — probe/convert (convert no args row, sub-usage exit 1)"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): convert walker rule (missing args → sub-usage, which gained `[--form qad]` in v0.22.3)"
 args = ["convert"]
 env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
 
 [[case]]
 name = "convert-nonexistent"
 mode = "probe"
-spec = "Flag tables — probe/convert (convert /nonexistent missing args row, sub-usage exit 1)"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): convert walker rule (single DIR → sub-usage, which gained `[--form qad]` in v0.22.3)"
 args = ["convert", "/nonexistent"]
 env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
 
 [[case]]
 name = "probe-nonexistent"
 mode = "probe"
-spec = "Flag tables — probe/convert (probe /nonexistent row, holds no config.json exit 2); Observed behaviours #7"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): checkpoint inspection (probe /nonexistent row, holds no config.json exit 2); Observed behaviours #7"
 args = ["probe", "/nonexistent"]
 env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
 
 [[case]]
 name = "convert-nonexistent-x3"
 mode = "probe"
-spec = "Flag tables — probe/convert (convert /nonexistent x3 row, holds no config.json exit 2)"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): checkpoint inspection (convert /nonexistent x3 row, holds no config.json exit 2)"
 args = ["convert", "/nonexistent", "/nonexistent", "/nonexistent"]
 env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
 
 [[case]]
 name = "probe-config-empty"
 mode = "probe"
-spec = "Flag tables — probe/convert (config.json {} row, is a unknown checkpoint exit 2)"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): checkpoint inspection (config.json {} row, is a unknown checkpoint exit 2)"
 args = ["probe", "@tmp/npu-fake-model-empty"]
 deferred = true
 reason = "needs a fixture dir containing config.json {}; @tmp tokens are not created by the harness and fixtures/ is owned by cc-contract-tests"
@@ -228,7 +231,7 @@ reason = "needs a fixture dir containing config.json {}; @tmp tokens are not cre
 [[case]]
 name = "probe-config-qwen3-dense"
 mode = "probe"
-spec = "Flag tables — probe/convert (config.json model_type qwen3_dense row, exit 2)"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): checkpoint inspection (config.json model_type qwen3_dense row, exit 2)"
 args = ["probe", "@tmp/npu-fake-model-qwen3-dense"]
 deferred = true
 reason = "needs a fixture dir containing config.json; fixtures/ is owned by cc-contract-tests"
@@ -236,10 +239,127 @@ reason = "needs a fixture dir containing config.json; fixtures/ is owned by cc-c
 [[case]]
 name = "probe-config-qwen35-hybrid"
 mode = "probe"
-spec = "Flag tables — probe/convert (config.json model_type qwen35_hybrid row, exit 2)"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): checkpoint inspection (config.json model_type qwen35_hybrid row, exit 2)"
 args = ["probe", "@tmp/npu-fake-model-qwen35-hybrid"]
 deferred = true
 reason = "needs a fixture dir containing config.json; fixtures/ is owned by cc-contract-tests"
+
+# ---------------------------------------------------------------------------
+# v0.22.3 probe/convert sub-grammar — new observable paths (spec "Baseline
+# change" + "probe MODEL_DIR [--form FORM] / convert … (v0.22.3 sub-grammar)")
+# ---------------------------------------------------------------------------
+
+[[case]]
+name = "probe-flag-as-dir"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): probe tail rule (flag-shaped word accepted as MODEL_DIR, holds no config.json exit 2)"
+args = ["probe", "--bogus"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "probe-extra-positional"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): probe tail rule (DIR + extra positional → sub-usage exit 1)"
+args = ["probe", "/nonexistent", "/extra"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "probe-other-flag-tail"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): probe tail rule (DIR + --vis → sub-usage exit 1; only an empty or exactly --form FORM tail is accepted)"
+args = ["probe", "/nonexistent", "--vis", "/nonexistent"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "probe-form-noval"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): probe tail rule (valueless --form → sub-usage exit 1)"
+args = ["probe", "/nonexistent", "--form"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "probe-form-invalid"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): probe tail rule (--form zz → probe: unknown form zz exit 2, value echoed verbatim before any inspection)"
+args = ["probe", "/nonexistent", "--form", "zz"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "probe-form-case-preserved"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): probe tail rule (--form QAD → unknown form QAD exit 2; only the lowercase qad is recognised)"
+args = ["probe", "/nonexistent", "--form", "QAD"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "probe-form-qad-guard"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): probe tail rule (--form qad → LFM3 guard naming the MODEL_DIR, exit 2; the genuine success path needs LFM3-1.7B weights — deferred)"
+args = ["probe", "/nonexistent", "--form", "qad"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "convert-two-positional"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): convert walker rule (argc < 5 → sub-usage exit 1)"
+args = ["convert", "A", "B"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "convert-tail-combo"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): convert walker rule (clean flag tail parses; the inspection then fails on the missing config.json, exit 2)"
+args = ["convert", "/nonexistent", "/nonexistent", "/nonexistent", "--name", "id", "--source", "src", "--if-stale"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "convert-form-invalid"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): convert walker rule (--form zz → convert: unknown form zz exit 2, validated inline before later words)"
+args = ["convert", "/nonexistent", "/nonexistent", "/nonexistent", "--form", "zz"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "convert-form-case-preserved"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): convert walker rule (--form Qq → unknown form Qq exit 2; value echoed verbatim)"
+args = ["convert", "/nonexistent", "/nonexistent", "/nonexistent", "--form", "Qq"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "convert-form-qad-guard"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): convert walker rule (--form qad → LFM3 guard naming MODEL_DIR, exit 2, before the checkpoint inspection)"
+args = ["convert", "/nonexistent", "/nonexistent", "/nonexistent", "--form", "qad"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "convert-form-noval"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): convert walker rule (valueless --form → unknown argument --form exit 2)"
+args = ["convert", "/nonexistent", "/nonexistent", "/nonexistent", "--form"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "convert-unknown-flag"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): convert walker rule (unknown flag → unknown argument --bogus exit 2, names the offending word)"
+args = ["convert", "/nonexistent", "/nonexistent", "/nonexistent", "--bogus"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "convert-extra-positional"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): convert walker rule (fourth positional → unknown argument extra exit 2)"
+args = ["convert", "/nonexistent", "/nonexistent", "/nonexistent", "extra"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "convert-lone-value-flag"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): convert walker rule (valueless --vis → unknown argument --vis exit 2)"
+args = ["convert", "/nonexistent", "/nonexistent", "/nonexistent", "--vis"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
 
 # ---------------------------------------------------------------------------
 # hidden subcommands: flux / gemma (exit 1), tts / asr / cache (exit 2)
