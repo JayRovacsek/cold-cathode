@@ -10,8 +10,11 @@
 //! * reference: `HALOGEN_<NAME>`, the name uppercased with `-` mapped to `_`
 //!   (`flash_serve` → `HALOGEN_FLASH_SERVE`, `halogen-tools` →
 //!   `HALOGEN_HALOGEN_TOOLS`, `cold-cathode` → `HALOGEN_COLD_CATHODE`),
-//!   with a `<name>` lookup on `PATH` (the dev shell provides the nix-built
-//!   halogen package there — never a mutable install, per plan §5).
+//!   with a `<name>` lookup on `PATH` — plus the stem's ship-name aliases
+//!   (`cold-cathode` also tries `halogen-flash-server`, the name the
+//!   vendored package installs the reference launcher under) — the dev
+//!   shell provides the nix-built halogen package there, never a mutable
+//!   install, per plan §5.
 
 use std::env;
 use std::path::{Path, PathBuf};
@@ -29,10 +32,23 @@ pub fn reference_env_var(binary: &str) -> String {
     format!("HALOGEN_{}", binary.to_uppercase().replace('-', "_"))
 }
 
+/// Extra names the vendored package ships a matrix stem under. Almost every
+/// stem coincides with its `bin/` entry, but the reference launcher installs
+/// as `halogen-flash-server` while its matrix (and the ported binary) are
+/// named `cold-cathode`; without this fallback a bare-shell `PATH` lookup
+/// misses the reference entirely and every case silently skips green.
+fn reference_path_names(binary: &str) -> Vec<&str> {
+    match binary {
+        "cold-cathode" => vec!["cold-cathode", "halogen-flash-server"],
+        other => vec![other],
+    }
+}
+
 /// The halogen reference binary for `binary` (e.g. `flash_serve`,
-/// `halogen-tools`): the `HALOGEN_<NAME>` env var wins, otherwise a `binary`
-/// lookup on `PATH` (the dev shell provides the nix-built halogen package
-/// there — never a mutable install, per plan §5).
+/// `halogen-tools`): the `HALOGEN_<NAME>` env var wins, otherwise a `PATH`
+/// lookup of the stem plus its ship-name aliases (see
+/// [`reference_path_names`] — the dev shell provides the nix-built halogen
+/// package there — never a mutable install, per plan §5).
 pub fn reference_binary(binary: &str) -> Option<PathBuf> {
     if let Ok(path) = env::var(reference_env_var(binary)) {
         let path = PathBuf::from(path);
@@ -40,11 +56,13 @@ pub fn reference_binary(binary: &str) -> Option<PathBuf> {
             return Some(path);
         }
     }
-    env::var("PATH")
-        .ok()?
-        .split(':')
-        .map(|dir| PathBuf::from(dir).join(binary))
-        .find(|candidate| candidate.is_file())
+    let names = reference_path_names(binary);
+    env::var("PATH").ok()?.split(':').find_map(|dir| {
+        names
+            .iter()
+            .map(|name| PathBuf::from(dir).join(name))
+            .find(|candidate| candidate.is_file())
+    })
 }
 
 /// The cold-cathode subject binary for `binary` (e.g. `flash_serve`,
@@ -77,5 +95,15 @@ mod tests {
             reference_env_var("cold-cathode"),
             "HALOGEN_COLD_CATHODE".to_string()
         );
+    }
+
+    #[test]
+    fn the_launcher_stem_aliases_to_the_shipped_package_name() {
+        assert_eq!(
+            reference_path_names("cold-cathode"),
+            ["cold-cathode", "halogen-flash-server"]
+        );
+        assert_eq!(reference_path_names("flash_serve"), ["flash_serve"]);
+        assert_eq!(reference_path_names("halogen-npu"), ["halogen-npu"]);
     }
 }
