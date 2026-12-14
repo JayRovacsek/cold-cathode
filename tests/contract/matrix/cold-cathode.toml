@@ -1,20 +1,41 @@
-# cold-cathode (launcher) contract matrix — Phase 4 (plan §5).
+# cold-cathode (launcher) contract matrix — re-based to v0.22.3 (2026-12-14).
 #
 # Every entry cites the spec section it proves:
-#   docs/analysis/specs/launcher.md (frozen contract, commit 47dafa6).
+#   docs/analysis/specs/launcher.md (v0.22.3 re-base; the Baseline change
+#   section records the v0.20.5 → v0.22.3 decision record).
 #
-# Ground truth: the spec's "Ground truth (this host, 2026-11-03)" table plus
-# a Phase 4 re-probe of every live case below against both binaries (the
-# reference makeWrapper via the HALOGEN_COLD_CATHODE override and the subject
-# via CARGO_BIN_EXE_cold-cathode), with HALOGEN_OOM_SCORE_ADJ=0 in every
-# case env for determinism (spec open question 3 recommendation).
+# Ground truth: the spec's "Ground truth (this host, 2026-12-14)" table,
+# re-probed against both binaries (the reference makeWrapper via the
+# HALOGEN_COLD_CATHODE override and the subject via
+# CARGO_BIN_EXE_cold-cathode) with HALOGEN_OOM_SCORE_ADJ=0 in every case env
+# for determinism. The differential transcript lives in
+# .tmp/drift-0.22.3/launcher-new/ (smoke.sh, 29/29 parity at re-base time).
 #
-# The server-launching modes (all, engine, api, bench, sweep) and the Python
-# tool modes (ppl, niah) are deferred: they spawn the stack or exec the
-# Python front end (side effects, GPU). The `npu` mode is retired and fully
-# encoded.
+# Posture notes:
+#   - The server-launching modes (all, engine, bench, sweep) and the Python
+#     tool modes (ppl, niah) are deferred: on a provisioned host they spawn
+#     the stack or exec the Python front end. On this GPU-less host the
+#     launching modes die at the host-preflight refusal — deterministic, but
+#     kept deferred because the matrix runs wherever it runs.
+#   - `api` is live only because under the harness's cleared environment
+#     (no /tokenizer mount) it terminally refuses at the tokenizer check
+#     before any exec.
+#   - Inspecting a VALID checkpoint execs the reference halogen-tools vs the
+#     subject's sibling tools; that exec-coupled parity belongs to
+#     tests/contract/matrix/halogen-tools.toml (sibling-owned), so the
+#     launcher cases here stop at the selection/refusal boundary.
+#   - The concurrency-mode, adapter, delta-probe, kv/gtt-ledger and draft-head
+#     surfaces sit behind the host preflight or real checkpoints on this host:
+#     they are structurally ported and unit-tested
+#     (crates/cc-launcher/src/lib.rs tests module), not matrix-assertable.
+#   - The single-engine HALOGEN_IMAGE_GEOM branch is unreachable through the
+#     package wrapper (its ${HALOGEN_IMAGE_ENGINES:-…} default refills an
+#     empty value — the engines-empty-refill case below pins that); the
+#     branch itself is unit-tested. The dense27 family binaries are absent
+#     from the nix package (image-only), so dense27 selections refuse at the
+#     membership gate — unit-tested with a widened membership.
 #
-# Modes: dispatch | convert | inspect | verify | env.
+# Modes: dispatch | convert | head-profile | inspect | verify | env.
 
 # ---------------------------------------------------------------------------
 # dispatch — banner rule, retired npu mode, usage, and the `${1:-all}`
@@ -24,42 +45,44 @@
 [[case]]
 name = "bogus-mode"
 mode = "dispatch"
-spec = "The dispatch table (anything-else row, entrypoint lines 1822–1823); Ground truth (`bogus` row)"
+spec = "The dispatch table (re-based): anything-else row → banner on stdout (`bogus` is not in the stderr list) + general usage on stderr, exit 2; Exact usage strings (v0.22.3 text); Ground truth (`bogus` row)"
 args = ["bogus"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0" }
 
 [[case]]
 name = "npu-retired"
 mode = "dispatch"
-spec = "The dispatch table (npu row, entrypoint line 1822: retirement line + general usage, exit 2); Ground truth (`npu` row)"
+spec = "The dispatch table (re-based): npu row (installed line 2597: retirement line + general usage, exit 2); Ground truth (`npu` row)"
 args = ["npu"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0" }
 
 [[case]]
 name = "help-flag"
 mode = "dispatch"
-spec = "The dispatch table (anything-else row: `--help` is not a launcher flag, it takes the usage path); Ground truth (usage text verbatim)"
+spec = "The dispatch table (re-based): anything-else row — `--help` is not a launcher flag, it takes the usage path"
 args = ["--help"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0" }
 
 [[case]]
 name = "version-flag"
 mode = "dispatch"
-spec = "The dispatch table (anything-else row: `--version` is not a launcher flag, it takes the usage path)"
+spec = "The dispatch table (re-based): anything-else row — `--version` is not a launcher flag, it takes the usage path"
 args = ["--version"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0" }
 
 [[case]]
 name = "empty-mode-defaults-to-all"
 mode = "dispatch"
-spec = "The dispatch table (banner rule, lines 1666–1669: `${1:-all}` — an empty argv[1] selects `all`); the `all` path itself is deferred below"
+spec = "The dispatch table (re-based): banner rule — an empty argv[1] prints `mode all` (`${1:-all}`, installed lines 2359–2362); the normalisation is proved by the Ground truth `(no args)` row rather than live here, because an empty mode routes to the very `all` surface the all-mode case defers"
 args = [""]
 env = { HALOGEN_OOM_SCORE_ADJ = "0" }
+deferred = true
+reason = "side-effecting-launch: empty argv[1] normalises to `all` (same surface as the all-mode case — on a GPU host with weights mounted it would really launch the stack; the `${1:-all}` banner rule stays documented in the Ground truth table)"
 
 [[case]]
 name = "all-mode"
 mode = "dispatch"
-spec = "The dispatch table (all row, lines 1674–1720)"
+spec = "The dispatch table (re-based): all row, installed lines 2367–2410"
 args = ["all"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0" }
 deferred = true
@@ -68,25 +91,23 @@ reason = "side-effecting-launch"
 [[case]]
 name = "engine-mode"
 mode = "dispatch"
-spec = "The dispatch table (engine row, lines 1017–1059)"
+spec = "The dispatch table (re-based): engine row (`start_engine`, installed lines 1541–1560)"
 args = ["engine"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0" }
 deferred = true
 reason = "side-effecting-launch"
 
 [[case]]
-name = "api-mode"
+name = "api-missing-tokenizer"
 mode = "dispatch"
-spec = "The dispatch table (api row, lines 1069–1080: exec serve_api.py)"
+spec = "The dispatch table (re-based): api row (installed lines 1593–1605) — under the cleared harness environment `need_tokenizer` refuses before any exec: the four `no tokenizer.json in /tokenizer` lines, exit 1; Ground truth (`api` row)"
 args = ["api"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0" }
-deferred = true
-reason = "side-effecting-launch"
 
 [[case]]
 name = "bench-mode"
 mode = "dispatch"
-spec = "The dispatch table (bench row, lines 1721–1775)"
+spec = "The dispatch table (re-based): bench row, installed lines 2411–2470 (the /health poll now runs halogen-healthcheck — the consumer side is deferred to cc-halogen-healthcheck)"
 args = ["bench"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0" }
 deferred = true
@@ -95,7 +116,7 @@ reason = "side-effecting-launch"
 [[case]]
 name = "sweep-mode"
 mode = "dispatch"
-spec = "The dispatch table (sweep row, lines 1721–1775)"
+spec = "The dispatch table (re-based): sweep row (same preamble as bench, forwarding the tool's args)"
 args = ["sweep"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0" }
 deferred = true
@@ -104,7 +125,7 @@ reason = "side-effecting-launch"
 [[case]]
 name = "ppl-mode"
 mode = "dispatch"
-spec = "The dispatch table (ppl row, lines 1810–1819: exec halogen_tools.py ppl)"
+spec = "The dispatch table (re-based): ppl row — exec halogen_tools.py ppl; the selection-side refusals are live-proved by the ppl-junk case below"
 args = ["ppl"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0" }
 deferred = true
@@ -113,115 +134,238 @@ reason = "side-effecting-launch"
 [[case]]
 name = "niah-mode"
 mode = "dispatch"
-spec = "The dispatch table (niah row, lines 1810–1819: exec halogen_tools.py niah)"
+spec = "The dispatch table (re-based): niah row — exec halogen_tools.py niah; the selection-side refusals are live-proved by the ppl-junk case below (shared machinery)"
 args = ["niah"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0" }
 deferred = true
 reason = "side-effecting-launch"
 
+[[case]]
+name = "halogen-intercept"
+mode = "dispatch"
+spec = "Head / profile / front-door routers (O62-adjacent): the `halogen` row — line-5 intercept execs the kit binary, which the nix package does not ship; bash prints its own `<entrypoint>: line 5: …: No such file or directory` diagnostic (captured halogen-front-new/) and the port deliberately does not fabricate shell diagnostics (Baseline change §front-door decision — consume-as-data deferral)"
+args = ["halogen", "version"]
+env = { HALOGEN_OOM_SCORE_ADJ = "0" }
+deferred = true
+reason = "consume-as-data: kit binary is image-only; the reference's bash exec diagnostic is not reproduced by the port's emulated exec"
+
 # ---------------------------------------------------------------------------
 # convert — usage path and input validation (the repack itself is the
-# deferred `all`-class launch; the checks before it are side-effect-free).
+# deferred launch-class work; the checks before it are side-effect-free).
 # ---------------------------------------------------------------------------
 
 [[case]]
 name = "convert-no-args"
 mode = "convert"
-spec = "The dispatch table (convert row, lines 1776–1784); Exact usage strings (convert usage, three lines, exit 2); Ground truth (`convert` row)"
+spec = "The dispatch table (re-based): convert row (installed lines 2471–2492); Exact usage strings (convert usage, three lines, exit 2); Ground truth (`convert` row)"
 args = ["convert"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0" }
 
 [[case]]
 name = "convert-missing-out"
 mode = "convert"
-spec = "The dispatch table (convert row, line 1779: empty IN or OUT → convert usage, exit 2)"
+spec = "The dispatch table (re-based): convert row — empty IN or OUT → convert usage, exit 2"
 args = ["convert", "/nonexistent.gguf"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0" }
 
 [[case]]
 name = "convert-input-missing"
 mode = "convert"
-spec = "The dispatch table (convert row, line 1785: missing IN file → `is not there`, exit 1)"
+spec = "The dispatch table (re-based): convert row — missing IN file → `is not there (mount the models volume and name a file inside it)`, exit 1"
 args = ["convert", "/nonexistent.gguf", "@tmp/cold-cathode-out.hgn"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0" }
 
 [[case]]
 name = "convert-input-not-gguf"
 mode = "convert"
-spec = "The dispatch table (convert row, line 1786: first four bytes not GGUF → `is not a GGUF`, exit 1)"
+spec = "The dispatch table (re-based): convert row — first four bytes not GGUF → `is not a GGUF (its first bytes are not GGUF)`, exit 1; Ground truth (`convert <junk>` row)"
 args = ["convert", "@fixture/junk.bin", "@tmp/cold-cathode-out.hgn"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0" }
 
 # ---------------------------------------------------------------------------
-# inspect / verify — FILE resolution, the missing-file check, and the exec
-# of halogen-tools (the reference launcher execs the reference tools, the
-# subject execs its sibling tools; both agree byte-for-byte).
+# head / profile / front-door routers — the v0.22.3 mode additions and
+# their side-effect-free refusal surface (the tools-exec legs of head
+# dump/rounds and profile count are sibling-owned, see the header notes).
+# ---------------------------------------------------------------------------
+
+[[case]]
+name = "head-bare"
+mode = "head-profile"
+spec = "Head / profile / front-door routers: head row — no verb → the studio-image refusal (`halogen head: this step runs in the halogen-studio image (the kit); …`), exit 2; banner goes to stderr (head joined the stderr mode list, installed line 2360); Ground truth (`head` row)"
+args = ["head"]
+env = { HALOGEN_OOM_SCORE_ADJ = "0" }
+
+[[case]]
+name = "head-bogus-verb"
+mode = "head-profile"
+spec = "Head / profile / front-door routers: head row — an unrecognised verb interpolates as `head[ frobnicate]`, exit 2"
+args = ["head", "frobnicate"]
+env = { HALOGEN_OOM_SCORE_ADJ = "0" }
+
+[[case]]
+name = "head-dump-no-checkpoint"
+mode = "head-profile"
+spec = "Head / profile / front-door routers: head row — checkpoint missing → `halogen head: <FILE> is not there (mount the models volume and set HALOGEN_CHECKPOINT)` (this form, not the inspect form), exit 1"
+args = ["head", "dump"]
+env = { HALOGEN_OOM_SCORE_ADJ = "0" }
+
+[[case]]
+name = "head-pick-no-checkpoint"
+mode = "head-profile"
+spec = "Head / profile / front-door routers: head row — `pick` shares the missing-checkpoint refusal"
+args = ["head", "pick"]
+env = { HALOGEN_OOM_SCORE_ADJ = "0" }
+
+[[case]]
+name = "head-gguf-checkpoint"
+mode = "head-profile"
+spec = "Head / profile / front-door routers: head row — a GGUF checkpoint → `halogen head: stub.gguf is a GGUF; the head kit reads an HGN checkpoint: convert it first …`, exit 1"
+args = ["head", "dump"]
+env = { HALOGEN_OOM_SCORE_ADJ = "0", HALOGEN_CHECKPOINT = "@fixture/stub.gguf" }
+
+[[case]]
+name = "profile-bare"
+mode = "head-profile"
+spec = "Head / profile / front-door routers: profile row — no verb → `halogen profile: this image runs only the engine's steps, profile check and profile count; the rest is the kit's …`, exit 2"
+args = ["profile"]
+env = { HALOGEN_OOM_SCORE_ADJ = "0" }
+
+[[case]]
+name = "profile-count-no-checkpoint"
+mode = "head-profile"
+spec = "Head / profile / front-door routers: profile row — checkpoint missing → `halogen profile: <FILE> is not there (…)`, exit 1"
+args = ["profile", "count"]
+env = { HALOGEN_OOM_SCORE_ADJ = "0" }
+
+[[case]]
+name = "profile-gguf-checkpoint"
+mode = "head-profile"
+spec = "Head / profile / front-door routers: profile row — a GGUF checkpoint → `halogen profile: stub.gguf is a GGUF; profile an HGN checkpoint: convert it first …`, exit 1"
+args = ["profile", "count"]
+env = { HALOGEN_OOM_SCORE_ADJ = "0", HALOGEN_CHECKPOINT = "@fixture/stub.gguf" }
+
+[[case]]
+name = "front-door-kit-absent"
+mode = "head-profile"
+spec = "Head / profile / front-door routers: front-door row — `exec cat ${_hg_front_door:-<kit>}` with the kit absent from the nix package: cat emits `<kit path>: No such file or directory` on both sides (store paths normalise), exit 1; Baseline change §front-door decision (live-portable because the message comes from the spawned cat, not from bash)"
+args = ["front-door"]
+env = { HALOGEN_OOM_SCORE_ADJ = "0" }
+
+# ---------------------------------------------------------------------------
+# inspect / verify — FILE resolution, the missing-file check, and the
+# v0.22.3 shift: a hard engine selection now runs BEFORE the tools exec, so
+# junk/no-HGN1 inputs refuse at the launcher (four-line refusal UX) instead
+# of reaching the tools. Valid-checkpoint tools parity is sibling-owned
+# (tests/contract/matrix/halogen-tools.toml).
 # ---------------------------------------------------------------------------
 
 [[case]]
 name = "inspect-default-checkpoint"
 mode = "inspect"
-spec = "The dispatch table (inspect row, lines 1801–1820: FILE defaults to $HALOGEN_CHECKPOINT); Layer 2 item 6 (default_checkpoint); Ground truth (`inspect` row)"
+spec = "The dispatch table (re-based): inspect row — FILE defaults to $HALOGEN_CHECKPOINT; Layer 2 item 7 (default_checkpoint, installed lines 55–82, extended chain); Ground truth (`inspect` row: /models/qwen38-flash-next-v2.hgn is not there)"
 args = ["inspect"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0" }
 
 [[case]]
 name = "inspect-nonexistent"
 mode = "inspect"
-spec = "The dispatch table (inspect row, line 1809: missing FILE → `is not there`, exit 1)"
+spec = "The dispatch table (re-based): inspect row — missing FILE → `halogen inspect: <FILE> is not there (mount the models volume and name a file inside it, or set HALOGEN_CHECKPOINT)`, exit 1"
 args = ["inspect", "/nonexistent.hgn"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0" }
 
 [[case]]
 name = "inspect-junk-fixture"
 mode = "inspect"
-spec = "The dispatch table (inspect row, line 1820: exec halogen-tools with the mode and FILE — the tools' `shorter than a header` path, cross-proven in tests/contract/matrix/halogen-tools.toml)"
+spec = "Engine dispatch contract (O39–O41): refusal UX + call-sites table — inspect hard-selects with the companion knob AFTER the existence check, so a no-HGN1/no-GGUF file refuses at the launcher (`halogen: junk.bin is not a halogen checkpoint (no HGN1 header) nor a GGUF.` + the three guidance lines, the Qwen4 line present because qwen4a3 ∈ the default membership), exit 1, BEFORE any tools exec; Ground truth (`inspect <junk.bin>` row)"
 args = ["inspect", "@fixture/junk.bin"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0" }
 
 [[case]]
+name = "inspect-membership-refusal"
+mode = "inspect"
+spec = "Engine dispatch contract (O39–O41): membership gate — a *.gguf trunk classifies flash_next, which `HALOGEN_IMAGE_ENGINES=qwen4a3` does not carry → `needs the flash_next engine, which this image does not carry.` + guidance including the Qwen4 line (its condition is qwen4a3's membership, which holds), exit 1; Ground truth (`inspect <stub.gguf>` row)"
+args = ["inspect", "@fixture/stub.gguf"]
+env = { HALOGEN_OOM_SCORE_ADJ = "0", HALOGEN_IMAGE_ENGINES = "qwen4a3" }
+
+[[case]]
 name = "verify-nonexistent"
 mode = "verify"
-spec = "The dispatch table (verify row, line 1809: same as inspect, mode word `verify`)"
+spec = "The dispatch table (re-based): verify row — same missing-FILE refusal as inspect, mode word `verify`"
 args = ["verify", "/nonexistent.hgn"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0" }
 
 [[case]]
 name = "verify-junk-fixture"
 mode = "verify"
-spec = "The dispatch table (verify row, line 1820: exec halogen-tools verify with FILE — the tools' `FAIL … shorter than a header` path, cross-proven in tests/contract/matrix/halogen-tools.toml)"
+spec = "Engine dispatch contract (O39–O41): refusal UX — verify hard-selects (companion knob on) before its tools exec, so the no-HGN1 junk file refuses identically to inspect-junk-fixture, exit 1"
 args = ["verify", "@fixture/junk.bin"]
+env = { HALOGEN_OOM_SCORE_ADJ = "0" }
+
+[[case]]
+name = "verify-measure-refusal"
+mode = "verify"
+spec = "The dispatch table (re-based): verify quirks — a `--measure` in the forwarded tail refuses after the selection: ``halogen verify: --measure runs from the host: `halogen verify stub.gguf --measure` (this image checks the file; the measurement is the toolkit's)``, exit 2; Ground truth (`verify <stub.gguf> --measure` row)"
+args = ["verify", "@fixture/stub.gguf", "--measure"]
+env = { HALOGEN_OOM_SCORE_ADJ = "0" }
+
+[[case]]
+name = "ppl-junk-refusal"
+mode = "dispatch"
+spec = "Engine dispatch contract (O39–O41): call-sites table — the ppl arm hard-selects with the companion knob before its Python tail, so `ppl @fixture/junk.bin` refuses at the launcher (four-line no-HGN1 refusal), exit 1 — the live half of the otherwise-deferred ppl mode; Ground truth (`ppl <junk.bin>` row)"
+args = ["ppl", "@fixture/junk.bin"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0" }
 
 # ---------------------------------------------------------------------------
 # env — the pinned image version and the Layer 2 derivations observable
-# without launching (max-token cap note, YaRN gate and warning).
+# without launching (max-token cap note, the three-way context/YaRN gate and
+# its warning, the soft top-level selection's silence, wrapper defaults).
 # ---------------------------------------------------------------------------
 
 [[case]]
 name = "pinned-image-version"
 mode = "env"
-spec = "Layer 1 (HALOGEN_IMAGE_VERSION 0.18.21 is a hard assignment, not overridable); Ground truth (HALOGEN_IMAGE_VERSION=9.9 row)"
+spec = "Layer 1 (HALOGEN_IMAGE_VERSION=\"0.22.3\" is a hard assignment, not overridable); Ground truth (HALOGEN_IMAGE_VERSION=9.9 row: banner still reads 0.22.3)"
 args = ["bogus"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0", HALOGEN_IMAGE_VERSION = "9.9" }
 
 [[case]]
 name = "yarn-gate-exits-2"
 mode = "env"
-spec = "Layer 2 item 9 (max-token capping note, lines 59–71) + item 10 (YaRN gate, lines 73–77: exit 2 before the banner)"
+spec = "Layer 2 item 13 (max-token capping note, installed lines 207–224) + item 14 third bullet (YaRN ladder refusal, lines 226–251: exit 2; factors computed from the probed regime — the default regime reports 4 for 1M, 2 for 524288); Ground truth (`bogus` + HALOGEN_CTX=524288 row)"
 args = ["bogus"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0", HALOGEN_CTX = "524288" }
 
 [[case]]
 name = "yarn-set-caps-max-tok"
 mode = "env"
-spec = "Layer 2 item 9 (HALOGEN_CTX > 262144 caps HALOGEN_MAX_TOK at 16384 with the exact note) with HALOGEN_ROPE_YARN set (gate passes, dispatch proceeds)"
+spec = "Layer 2 item 13 (HALOGEN_CTX > 262144 caps HALOGEN_MAX_TOK at 16384 with the exact note) with HALOGEN_ROPE_YARN set (the gate passes and dispatch proceeds to the usage path)"
 args = ["bogus"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0", HALOGEN_CTX = "524288", HALOGEN_ROPE_YARN = "2" }
 
 [[case]]
 name = "yarn-warning-at-native-ctx"
 mode = "env"
-spec = "Layer 2 item 10 (HALOGEN_ROPE_YARN set with HALOGEN_CTX ≤ 262144 → WARNING line, continues)"
+spec = "Layer 2 item 14 warning bullet (HALOGEN_ROPE_YARN set with HALOGEN_CTX ≤ CTX_SERVED → the WARNING line, continues to the usage path)"
 args = ["bogus"]
 env = { HALOGEN_OOM_SCORE_ADJ = "0", HALOGEN_ROPE_YARN = "4" }
+
+[[case]]
+name = "qwen4-served-cap-regime"
+mode = "env"
+spec = "Layer 2 item 9 (the --ctx-info probe: a qwen4-named checkpoint resolves the qwen4a3 family engine via the PATH fallback, which reports ctx 1048576 1048576 1048576 0 4) + item 14 second bullet (CTX_CAP ≤ CTX_SERVED → the served-cap refusal) + item 13 (BIG_WHY reads `262144 positions` because CTX_NATIVE ≠ 262144); Ground truth (`HALOGEN_CHECKPOINT=/nope/qwen4-35b-a3b-t.hgn` + HALOGEN_CTX=2097152 row)"
+args = ["bogus"]
+env = { HALOGEN_OOM_SCORE_ADJ = "0", HALOGEN_CHECKPOINT = "/nope/qwen4-35b-a3b-t.hgn", HALOGEN_CTX = "2097152" }
+
+[[case]]
+name = "d27-soft-refusal-silent"
+mode = "env"
+spec = "Engine dispatch contract (O39–O41): call-sites table top-level row — the soft (ENGINE_SOFT=1) selection's dense27 refusal is SILENT and the defaults stand, so the run reaches the plain usage path (no refusal lines on stderr); Ground truth (`HALOGEN_CHECKPOINT=/nope/qwen38-27b-t.hgn` row)"
+args = ["bogus"]
+env = { HALOGEN_OOM_SCORE_ADJ = "0", HALOGEN_CHECKPOINT = "/nope/qwen38-27b-t.hgn" }
+
+[[case]]
+name = "engines-empty-refill"
+mode = "env"
+spec = "Layer 1 (${HALOGEN_IMAGE_ENGINES:-flash_next qwen4a3} refills an empty value — the single-engine branch of the Engine dispatch contract is therefore unreachable through the package wrapper) + Baseline change §deferrals 4; Ground truth (`HALOGEN_IMAGE_ENGINES=` row: banner + usage as the default membership)"
+args = ["bogus"]
+env = { HALOGEN_OOM_SCORE_ADJ = "0", HALOGEN_IMAGE_ENGINES = "" }

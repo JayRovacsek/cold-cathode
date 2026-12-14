@@ -31,6 +31,72 @@
 //! The rest of the NPU orchestration (`start_npu_engine`, `npu_launch`,
 //! `npu_preflight`) remains deferred; these helpers are its ported pieces.
 //!
+//! # v0.22.3 launcher additions (objectives O39–O50) — multi-engine dispatch
+//!
+//! The vendored package is bumped to v0.22.3
+//! (`/nix/store/gncmmh5332zygm0my4dbwhblaza48g41-halogen-flash-server-0.22.3`;
+//! the 0.20.5 output `lyvyw7njybryws0gizlvxpx337p33xnh` stays readable for
+//! drift diffs). The upstream entrypoint grew from a single-engine launcher
+//! into a multi-engine dispatcher; per the orchestrator's 2026-12-14 decision
+//! the engine families are private-source prebuilts consumed as **vendored
+//! data** under R4: this crate ports only the DISPATCH LAYER and execs the
+//! family binaries (`flash_serve`, `flash_serve-qwen4a3`,
+//! `flash_serve-dense27`, `halogen-tools[-<geom>]`) from the package — no
+//! engine is reimplemented or renamed. Ported:
+//!
+//! * `engine_for_checkpoint` (O39/O40/O41): the `HGN1` header sniff
+//!   (`hgn_model_id`), the model-id → geometry case table, companion rules
+//!   (`ENGINE_COMPANION_OK`), the halogen-0.1.x-format refusal, the
+//!   filename-pattern fallback, the `HALOGEN_IMAGE_ENGINES` membership check
+//!   and the single-engine `HALOGEN_IMAGE_GEOM` branch, the verbatim
+//!   `engine_refuse` UX (four-line guidance, the Qwen4 line conditional on
+//!   membership), the per-geometry `NGRAM_TABLE_NAME` / `HALOGEN_MODEL_ID`
+//!   defaults and the `HALOGEN_IMAGE_GEOM` / `HALOGEN_TOOLS_BIN` exports.
+//! * The `--ctx-info` probe (O48): `ctx_info` runs the selected engine family
+//!   binary and re-derives the context regime (`HALOGEN_NATIVE_CTX` export,
+//!   the `min(262144, served)` default ctx, the `BIG_WHY` cap-note wording,
+//!   the three-way YaRN gate and the served-cap refusal). The sibling Rust
+//!   `flash_serve` port does not answer `--ctx-info`, so the probe falls back
+//!   to the bash defaults there; on the current host the reference engine
+//!   reports exactly those defaults (`ctx 262144 262144 1048576 0 4`), so
+//!   both sides derive the same regime (pinned in the unit tests).
+//! * The concurrency-mode autopilot (O42): `conc_mode_check`/`_auto`/
+//!   `_file_refuse`/`_note`/`_defaults` with the exact wordings and exit
+//!   codes (1 for a bad setting, 2 for a refused combination).
+//! * The adapter subsystem's launcher-side refusals (O44): the Qwen3.8-27B-only
+//!   notice and the mutual-exclusion refusal. The `lora_to_hgn.py --scan`
+//!   execution itself stays deferred (documented below).
+//! * The geometry-aware ledger pieces (O43/O46): `kv_rates` (per-geometry
+//!   `KV_PP`/`KV_ROWS`/`SLOT_B`, `HALOGEN_KV8` halving) feeding a
+//!   geometry-aware `cache_gib`, and the per-geometry baked tune-plan
+//!   selection in `tuning_plan_copy` (including the qwen4a3 plan-missing
+//!   `unset`). The full `kv_budget_note` host-memory assembly stays deferred.
+//! * The delta probe (O48): `delta_setup` runs `--delta-check` and reproduces
+//!   its verdict wordings and exit codes; the `hf download` fetch leg stays
+//!   deferred.
+//! * The `head` / `profile` / `front-door` / `halogen` modes (O62-adjacent):
+//!   the verb refusals, the missing-checkpoint and GGUF refusals, the
+//!   `--measure` verify refusal and the `cat` front-door exec. The
+//!   `halogen <cmd>` top-level intercept execs the image-only kit binary
+//!   (`opt/halogen/bin/halogen`, absent from the nix package): the port
+//!   emulates the exec (127 when missing) but does not fabricate bash's
+//!   `<entrypoint>: line 5: …` diagnostic — the matrix marks that case
+//!   deferred.
+//! * The extended `default_checkpoint` chain (ht43 / qwen38-27b-ht4 /
+//!   qwen4-35b-a3b-ht4 by file presence or `HALOGEN_DOWNLOAD` pattern) and
+//!   the new `FE_ONLY_FLAGS` entry `HALOGEN_RECORD_IDS` (the only addition;
+//!   the objectives text also names `HALOGEN_THINK_PRESENCE_PENALTY`, which
+//!   the shipped 0.22.3 entrypoint does not carry — verified against the
+//!   installed file).
+//!
+//! Deferred under v0.22.3 (all unreachable side-effect-free on this host):
+//! the `drafter_head` download/fetch orchestration, `check_gguf`/
+//! `check_sidecar`/`legacy_note`/`check_ngram_table`/`check_vision` bodies,
+//! the `maybe_download` planning growth (O45), the full `kv_budget_note`/
+//! `gtt_note` host arithmetic, the adapters' Python scan leg, the delta
+//! fetch leg, the bench `/health` poll (now driven by `halogen-healthcheck`,
+//! a sibling crate's contract) and the NPU tenancy/launch additions.
+//!
 //! # Sibling binary resolution
 //!
 //! The reference launcher reaches its siblings through store paths and the
@@ -92,12 +158,13 @@ use std::os::unix::process::ExitStatusExt;
 
 /// Pinned by the wrapper as a hard assignment (spec: "pinned, not
 /// overridable"; verified live: `HALOGEN_IMAGE_VERSION=9.9` is ignored).
-const IMAGE_VERSION: &str = "0.18.21";
+const IMAGE_VERSION: &str = "0.22.3";
 
 /// General usage, verbatim (spec: "Exact usage strings"; the literal
-/// `entrypoint.sh` name is kept per the spec's recommendation).
+/// `entrypoint.sh` name is kept per the spec's recommendation). The v0.22.3
+/// text adds the `halogen`, `head` and `profile` modes and `front-door`.
 const GENERAL_USAGE: &str =
-    "usage: entrypoint.sh [all|engine|api|bench|sweep|convert IN.gguf OUT.hgn|inspect|verify|ppl|niah [FILE] ...]";
+    "usage: entrypoint.sh [all|engine|api|halogen COMMAND ...|bench|sweep|convert IN.gguf OUT.hgn|inspect|verify|ppl|niah [FILE] ...|head SUBCOMMAND ...|profile count ...|front-door]";
 
 /// `convert` usage, verbatim (spec: "Exact usage strings", three lines).
 const CONVERT_USAGE: &str = "usage: entrypoint.sh convert IN.gguf OUT.hgn\n  IN: any shard of a llama.cpp GGUF of Qwen3.8-Flash-Next (unsloth's, bartowski's, your own llama-quantize).\n  OUT: the .hgn to write (about 105 GiB for an IQ4_XS build; the table and the draft head are folded in).";
@@ -121,11 +188,11 @@ const WRAPPER_DEFAULTS: &[(&str, &str)] = &[
     ("HALOGEN_MATMUL_BUCKET", "1"),
     (
         "HALOGEN_MATMUL_TUNING_FILE",
-        "/nix/store/fn6y2w20kbgjd8da8pwxbbc3gvmiycpy-halogen-flash-server-0.18.21/opt/halogen/flash-tune.plan",
+        "/nix/store/gncmmh5332zygm0my4dbwhblaza48g41-halogen-flash-server-0.22.3/opt/halogen/flash-tune.plan",
     ),
     (
         "HALOGEN_DRAFT_VOCAB_FILE",
-        "/nix/store/fn6y2w20kbgjd8da8pwxbbc3gvmiycpy-halogen-flash-server-0.18.21/opt/halogen/draft-vocab.lists",
+        "/nix/store/gncmmh5332zygm0my4dbwhblaza48g41-halogen-flash-server-0.22.3/opt/halogen/draft-vocab.lists",
     ),
     (
         "_hg_hf",
@@ -137,6 +204,11 @@ const WRAPPER_DEFAULTS: &[(&str, &str)] = &[
     ("HALOGEN_API_PORT", "8731"),
     ("HALOGEN_MAX_TOKENS_CAP", "65536"),
     ("HALOGEN_QUEUE_TIMEOUT", "3600"),
+    // v0.22.3 (O40/O49): the engine-family membership list the wrapper
+    // defaults; the empty value here takes this default (`:-` semantics), so
+    // the single-engine `HALOGEN_IMAGE_GEOM` branch is unreachable through
+    // the package wrapper (only a direct entrypoint invocation reaches it).
+    ("HALOGEN_IMAGE_ENGINES", "flash_next qwen4a3"),
     (
         "HALOGEN_IMAGE_MODES",
         "all engine api bench sweep convert inspect verify ppl niah",
@@ -146,9 +218,10 @@ const WRAPPER_DEFAULTS: &[(&str, &str)] = &[
     ("TRANSFORMERS_VERBOSITY", "error"),
 ];
 
-/// The 37 front-end-only variables (entrypoint lines 1002–1011) that every
-/// `flash_serve` spawn strips via `env -u` (spec: "the port must reproduce
-/// the `-u` list exactly").
+/// The front-end-only variables (v0.22.3 installed entrypoint lines
+/// 1524–1536) that every `flash_serve` spawn strips via `env -u` (spec:
+/// "the port must reproduce the `-u` list exactly"). The v0.22.3 delta over
+/// the v0.20.5 list is the single `HALOGEN_RECORD_IDS` entry.
 const FE_ONLY_FLAGS: &[&str] = &[
     "HALOGEN_API_KEY",
     "HALOGEN_API_KEY_FILE",
@@ -168,6 +241,8 @@ const FE_ONLY_FLAGS: &[&str] = &[
     "HALOGEN_RECORD_DAYS",
     "HALOGEN_RECORD_DIR",
     "HALOGEN_RECORD_GIB",
+    // v0.22.3 (installed entrypoint line 1528): the only new FE_ONLY entry.
+    "HALOGEN_RECORD_IDS",
     "HALOGEN_RECORD_TEXT",
     "HALOGEN_REPETITION_PENALTY",
     "HALOGEN_RETRY_GRACE_S",
@@ -199,10 +274,15 @@ const FE_ONLY_FLAGS: &[&str] = &[
 
 /// The reference package root, used as the fallback for the Python
 /// front-end's tool scripts until Phase 5 ships them under cold-cathode's
-/// own `$out/share/halogen/tools` (spec: "Source → store path rewrites").
-const REF_ROOT: &str = "/nix/store/fn6y2w20kbgjd8da8pwxbbc3gvmiycpy-halogen-flash-server-0.18.21";
+/// own `$out/share/halogen/tools` (spec: "Source → store path rewrites"),
+/// and as the base for the v0.22.3 dispatch-side paths (the family engine
+/// binaries default to this package's `bin/`; the kit binaries the
+/// `halogen`/`front-door` modes exec live under `opt/halogen/bin`, which the
+/// nix package does not ship — see the module docs' deferral notes).
+const REF_ROOT: &str = "/nix/store/gncmmh5332zygm0my4dbwhblaza48g41-halogen-flash-server-0.22.3";
 
-/// The reference default for `_hg_python` (entrypoint line 1695).
+/// The reference default for `_hg_python` (v0.22.3 entrypoint, unchanged
+/// from 0.20.5: python3-3.14.8-env).
 const REF_PYTHON: &str =
     "/nix/store/q4wf934v83ab6z79828l7wcgm8a8p7wg-python3-3.14.8-env/bin/python3";
 
@@ -211,6 +291,18 @@ const REF_PYTHON: &str =
 pub fn run(argv: &[String]) -> i32 {
     // Layer 1 — the makeWrapper env contract (spec §Layer 1).
     apply_wrapper_env();
+
+    // v0.22.3 entrypoint line 5 — the `halogen` front-door intercept, ahead
+    // of everything else (no banner, no oom line): `shift; exec
+    // /opt/halogen/bin/halogen "$@"`. The kit binary is image-only (absent
+    // from the nix package): the emulated exec yields 127 and this port does
+    // not fabricate bash's `<entrypoint>: line 5: …` diagnostic (module
+    // docs; the matrix defers the case).
+    if argv.get(1).map(String::as_str) == Some("halogen") {
+        let kit = Path::new(REF_ROOT).join("opt/halogen/bin/halogen");
+        let rest: Vec<&str> = argv[2..].iter().map(String::as_str).collect();
+        return exec_program(&kit, &rest, &[]);
+    }
 
     // Layer 2 pre-dispatch (spec §Layer 2), in entrypoint order.
     set_default("HSA_DISABLE_COREDUMP_ON_EXCEPTION", "1"); // line 5
@@ -222,9 +314,27 @@ pub fn run(argv: &[String]) -> i32 {
     oom_adj_raise(); // lines 8–24
     set_default("HALOGEN_VERBOSE", "0"); // line 30
     let checkpoint = resolve_checkpoint("/models"); // lines 32–47
-    let eng = match Engine::derive() {
+
+    // v0.22.3 O39/O40 — the top-level SOFT engine selection: sniffs the
+    // resolved checkpoint and prepares the engine state (and, on a successful
+    // membership selection, the `HALOGEN_IMAGE_GEOM`/`HALOGEN_TOOLS_BIN`/
+    // `HALOGEN_MODEL_ID` exports) that the `--ctx-info` probe below and the
+    // launching modes consume. A soft refusal is silent and leaves the
+    // flash_next defaults standing (entrypoint line 175).
+    let mut sel = EngineSel::default();
+    // Soft (`ENGINE_SOFT=1`, entrypoint line 175): a refusal is silent and
+    // leaves the defaults standing — the result is always Ok on this path.
+    let _ = engine_select(&checkpoint, &mut sel, true, false);
+
+    // v0.22.3 O48 — the `--ctx-info` probe (entrypoint lines 177–190): the
+    // selected family binary reports the context regime; on any failure the
+    // bash defaults stand. `HALOGEN_NATIVE_CTX` is exported either way.
+    let ctx = CtxInfo::probe(sel.bin_path().as_deref());
+    env::set_var("HALOGEN_NATIVE_CTX", ctx.native.to_string());
+
+    let eng = match Engine::derive(&ctx) {
         Ok(eng) => eng,
-        Err(Exit) => return 2, // lines 73–77: the YaRN gate exits 2 before the banner
+        Err(Exit) => return 2, // the reworked YaRN/served-cap gate exits 2 before the banner
     };
     // line 1000: `[ -n "${HALOGEN_FORK+x}" ] || export HALOGEN_FORK=1` — a
     // set-only check (not `:-` semantics): even an empty value is kept.
@@ -232,14 +342,19 @@ pub fn run(argv: &[String]) -> i32 {
         env::set_var("HALOGEN_FORK", "1");
     }
 
-    // Banner rule (lines 1666–1669). `${1:-all}` semantics: an empty mode
-    // argument also selects `all`.
+    // Banner rule (entrypoint lines 2359–2362). `${1:-all}` semantics: an
+    // empty mode argument also selects `all`. The v0.22.3 stderr list adds
+    // `head|profile|front-door|halogen` (the last is unreachable: the
+    // intercept above catches it first).
     let mode = argv
         .get(1)
         .filter(|mode| !mode.is_empty())
         .map(String::as_str)
         .unwrap_or("all");
-    if matches!(mode, "inspect" | "verify" | "ppl" | "niah") {
+    if matches!(
+        mode,
+        "inspect" | "verify" | "ppl" | "niah" | "head" | "profile" | "front-door" | "halogen"
+    ) {
         eprintln!("halogen: halogen-flash-server {IMAGE_VERSION}, mode {mode}");
     } else {
         println!("halogen: halogen-flash-server {IMAGE_VERSION}, mode {mode}");
@@ -247,13 +362,16 @@ pub fn run(argv: &[String]) -> i32 {
     let _ = std::io::stdout().flush();
 
     match mode {
-        "all" => start_all(&eng, &checkpoint),
-        "engine" => start_engine(&eng, &checkpoint),
+        "all" => start_all(&eng, &checkpoint, &mut sel),
+        "engine" => start_engine(&eng, &checkpoint, &mut sel),
         "api" => start_api(&eng, &checkpoint),
-        "bench" | "sweep" => start_bench_sweep(mode, &eng, &checkpoint, rest(argv)),
+        "bench" | "sweep" => start_bench_sweep(mode, &eng, &checkpoint, &mut sel, rest(argv)),
         "convert" => convert(argv),
         "inspect" | "verify" => inspect_verify(mode, argv, &checkpoint),
         "ppl" | "niah" => ppl_niah(mode, argv, &checkpoint),
+        "head" => head_mode(rest(argv), &checkpoint, &sel),
+        "profile" => profile_mode(rest(argv), &checkpoint, &sel),
+        "front-door" => front_door_mode(),
         _ => {
             if mode == "npu" {
                 eprintln!("{NPU_RETIRED}");
@@ -335,21 +453,42 @@ fn oom_adj_raise() {
 // Checkpoint resolution and engine settings (entrypoint lines 26–80)
 // ---------------------------------------------------------------------------
 
-/// `default_checkpoint /models` (lines 32–47): v2 unless it is absent and
-/// the legacy w4b file exists.
+/// `default_checkpoint /models` (v0.22.3 entrypoint lines 55–73): the
+/// published default chain — v2, else the legacy w4b, else the ht43 flash,
+/// else `qwen38-27b-ht4.hgn` (by file, or by a `HALOGEN_DOWNLOAD` name
+/// matching `*27b*`/`*27B*`), else `qwen4-35b-a3b-ht4.hgn` (by file, or by a
+/// `HALOGEN_DOWNLOAD` name matching `*qwen4*`/`*Qwen4*`), else v2.
 fn default_checkpoint(dir: &str) -> String {
     let v2 = format!("{dir}/qwen38-flash-next-v2.hgn");
-    if !is_file(&v2) {
-        let w4b = format!("{dir}/qwen38-flash-next-w4b.hgn");
-        if is_file(&w4b) {
-            return w4b; // the port tracks LEGACY_W4B only where observable
+    if is_file(&v2) {
+        return v2;
+    }
+    for candidate in [
+        "qwen38-flash-next-w4b.hgn",
+        "qwen38-flash-next-ht43.hgn",
+        "qwen38-27b-ht4.hgn",
+    ] {
+        if is_file(&format!("{dir}/{candidate}")) {
+            return format!("{dir}/{candidate}");
         }
+    }
+    let download = env::var("HALOGEN_DOWNLOAD").unwrap_or_default();
+    if download.contains("27b") || download.contains("27B") {
+        return format!("{dir}/qwen38-27b-ht4.hgn");
+    }
+    if is_file(&format!("{dir}/qwen4-35b-a3b-ht4.hgn")) {
+        return format!("{dir}/qwen4-35b-a3b-ht4.hgn");
+    }
+    if download.contains("qwen4") || download.contains("Qwen4") {
+        return format!("{dir}/qwen4-35b-a3b-ht4.hgn");
     }
     v2
 }
 
-/// `resolve_checkpoint /models` (lines 39–47): honour `HALOGEN_CHECKPOINT`
-/// (`:-` semantics) and export the result.
+/// `resolve_checkpoint /models` (lines 74–82): honour `HALOGEN_CHECKPOINT`
+/// (`:-` semantics) and export the result. The reference's internal
+/// `LEGACY_W4B` flag feeds `legacy_note` only, which stays deferred — the
+/// port does not track it (as before the re-base).
 fn resolve_checkpoint(dir: &str) -> String {
     let checkpoint = env::var("HALOGEN_CHECKPOINT")
         .ok()
@@ -359,8 +498,459 @@ fn resolve_checkpoint(dir: &str) -> String {
     checkpoint
 }
 
+// ---------------------------------------------------------------------------
+// v0.22.3 engine dispatch (objectives O39–O41)
+// ---------------------------------------------------------------------------
+
+/// bash `case` glob matching over the patterns the entrypoint uses (only
+/// `*` wildcards and literal characters appear there — no `?`, `[…]` or
+/// `{…}` alternation inside a single pattern). Returns true when `text`
+/// matches `pattern`.
+fn case_glob(pattern: &str, text: &str) -> bool {
+    match pattern.find('*') {
+        None => pattern == text,
+        Some(index) => {
+            let (head, tail) = pattern.split_at(index);
+            if !text.starts_with(head) {
+                return false;
+            }
+            let rest = &text[head.len()..];
+            let star_rest = &tail[1..];
+            // Try every split point the leading star can consume.
+            (0..=rest.len())
+                .any(|cut| rest.is_char_boundary(cut) && case_glob(star_rest, &rest[cut..]))
+        }
+    }
+}
+
+/// Any of the patterns matching (bash `case a|b|c)` alternation).
+fn case_any(patterns: &[&str], text: &str) -> bool {
+    patterns.iter().any(|pattern| case_glob(pattern, text))
+}
+
+/// `hgn_model_id` (v0.22.3 entrypoint lines 84–88): the model id a
+/// checkpoint declares. `[ -r f ]` and an `HGN1` magic gate the read; then
+/// `dd bs=1 skip=40 count=64 | tr -d '\000'` — up to 64 bytes at offset 40
+/// with every NUL removed (a short file yields a short read). `""` whenever
+/// the id is unavailable or the window is all NULs.
+///
+/// Minimal local duplication of the layout modelled in
+/// `crates/cc-flash-serve/src/hgn.rs` (magic @0, 64-byte NUL-padded
+/// `model_id` @40 — that module's `Header` doc); the launcher must not depend
+/// on a sibling crate, so the few consts are repeated here (noted per the
+/// task brief).
+fn hgn_model_id(path: &str) -> String {
+    use std::io::{Read, Seek, SeekFrom};
+    // `[ -r f ] || return 0`: an absent or unreadable file yields "".
+    let mut file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(_) => return String::new(),
+    };
+    // `head -c 4 … 2>/dev/null` magic gate: a short or unreadable first
+    // four bytes compare unequal to `HGN1` (read_exact errs on short).
+    let mut magic = [0u8; 4];
+    if file.read_exact(&mut magic).is_err() || magic != *b"HGN1" {
+        return String::new();
+    }
+    // `dd bs=1 skip=40 count=64`: read ONLY the id window — never the whole
+    // file. Published checkpoints run to tens of GiB, and a bulk read here
+    // (on every selection, several times per launch) would exhaust host
+    // memory; the reference touches at most 68 bytes.
+    if file.seek(SeekFrom::Start(40)).is_err() {
+        return String::new();
+    }
+    let mut window: Vec<u8> = Vec::with_capacity(64);
+    let mut chunk = [0u8; 64];
+    while window.len() < 64 {
+        let want = 64 - window.len();
+        match file.read(&mut chunk[..want]) {
+            Ok(0) | Err(_) => break, // EOF or I/O error: dd delivers what it got
+            Ok(read) => window.extend_from_slice(&chunk[..read]),
+        }
+    }
+    // `tr -d '\000'` removes EVERY NUL, not just trailing padding; a file
+    // shorter than the window yields a short (or empty) id. Non-UTF-8 bytes:
+    // bash keeps them raw, the port substitutes U+FFFD — the id is only ever
+    // compared against ASCII patterns, and the refusals echo it lossily
+    // (documented, untestable surface).
+    let id: Vec<u8> = window.iter().copied().filter(|byte| *byte != 0).collect();
+    String::from_utf8_lossy(&id).into_owned()
+}
+
+/// The selected engine state: the port's counterpart of the entrypoint's
+/// internal `ENGINE_GEOM`/`ENGINE_BIN`/`ENGINE_TOOLS`/`NGRAM_TABLE_NAME`
+/// variables (only `HALOGEN_IMAGE_GEOM`/`HALOGEN_TOOLS_BIN` reach the
+/// environment — see `engine_select`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct EngineSel {
+    /// Internal `ENGINE_GEOM` (`flash_next` | `dense27` | `qwen4a3`).
+    geom: String,
+    /// Internal `ENGINE_BIN` family name (`flash_serve[-<geom>]`).
+    bin: String,
+    /// Internal `ENGINE_TOOLS` family name (`halogen-tools[-<geom>]`).
+    tools: String,
+    /// Internal `NGRAM_TABLE_NAME` (per geometry, O40).
+    ngram_table_name: String,
+}
+
+impl Default for EngineSel {
+    fn default() -> Self {
+        Self {
+            geom: "flash_next".to_string(),
+            bin: "flash_serve".to_string(),
+            tools: "halogen-tools".to_string(),
+            ngram_table_name: "qwen38-flash-next-ngram.hgn".to_string(),
+        }
+    }
+}
+
+impl EngineSel {
+    /// The engine binary the selection resolves to, honoured through
+    /// `COLD_CATHODE_FLASH_SERVE*` and the reference's `_hg_flash_serve`
+    /// override (which beats the family choice, as `${_hg_flash_serve:-…}`
+    /// does in the entrypoint). `None` when no candidate exists.
+    fn bin_path(&self) -> Option<PathBuf> {
+        resolve_sibling(&self.bin, Some("_hg_flash_serve"))
+    }
+
+    /// The tools binary the selection resolves to. `with_hg_tools` mirrors
+    /// the two entrypoint call styles: the `inspect`/`verify` exec uses the
+    /// bare `$ENGINE_TOOLS`, while the `head`/`profile` helpers and
+    /// `gguf_file_type` use `${_hg_tools:-$ENGINE_TOOLS}`.
+    fn tools_path(&self, with_hg_tools: bool) -> Option<PathBuf> {
+        let hg = with_hg_tools.then_some("_hg_tools");
+        resolve_sibling(&self.tools, hg)
+    }
+}
+
+/// The `HALOGEN_TOOLS_BIN` export value: the resolved tools path when one is
+/// found, else the family name under the running executable's directory (the
+/// `$out/bin` layout the reference's store path stands for).
+fn tools_export_path(tools_family: &str) -> String {
+    if let Some(path) = resolve_sibling(tools_family, None) {
+        return path.display().to_string();
+    }
+    match env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+    {
+        Some(dir) => dir.join(tools_family).display().to_string(),
+        None => tools_family.to_string(),
+    }
+}
+
+/// `case " ${list} " in *" $item "*)` membership (bash substring semantics
+/// with the space padding).
+fn list_has(list: &str, item: &str) -> bool {
+    format!(" {list} ").contains(&format!(" {item} "))
+}
+
+/// The `engine_refuse` UX (v0.22.3 entrypoint lines 90–98): the four-line
+/// guidance on stderr — the Qwen4 line conditional on `qwen4a3` membership.
+/// A hard refusal returns `Err(1)` (the wordings are already on stderr, and
+/// every entrypoint call site `return`s right after); a soft refusal
+/// (`ENGINE_SOFT=1`) is silent and returns `Ok(())`, leaving the selection at
+/// its reset defaults.
+fn engine_refuse(file: &str, reason: &str, soft: bool) -> Result<(), i32> {
+    if soft {
+        return Ok(());
+    }
+    eprintln!("halogen: {} {reason}", base_name(file));
+    eprintln!("  this image serves Qwen3.8-Flash-Next (qwen38-flash-next-v2.hgn and its other published files) and Qwen3.8-27B");
+    eprintln!("  (qwen38-27b-ht4.hgn, from peonist-ai/halogen-qwen3.8-27b-ht4); name one with -e HALOGEN_CHECKPOINT=/models/<file>");
+    if list_has(
+        &env::var("HALOGEN_IMAGE_ENGINES").unwrap_or_default(),
+        "qwen4a3",
+    ) {
+        eprintln!("  It serves Qwen4-35B-A3B too (qwen4-35b-a3b-ht4.hgn, with its lookup table qwen4-35b-a3b-ht4-ngram.hgn beside it).");
+    }
+    Err(1)
+}
+
+/// `engine_for_checkpoint` (v0.22.3 entrypoint lines 108–174): the dispatch
+/// decision itself. Resets `sel` to the flash_next defaults (as the function
+/// head does on every call), then either accepts a geometry — applying the
+/// family binary/tools rename and the `HALOGEN_IMAGE_GEOM`/`HALOGEN_TOOLS_BIN`/
+/// `HALOGEN_MODEL_ID`/`NGRAM_TABLE_NAME` side effects — or refuses.
+///
+/// Returns `Ok(())` when the launch may continue (accepted, or softly
+/// refused with the defaults standing) and `Err(1)` when a hard refusal
+/// fired (the wordings are already on stderr). `companion_ok` is the
+/// `ENGINE_COMPANION_OK=1` knob the `inspect`/`verify`/`head`/`profile` arms
+/// set; `soft` the top-level `ENGINE_SOFT=1` probe call.
+fn engine_select(
+    file: &str,
+    sel: &mut EngineSel,
+    soft: bool,
+    companion_ok: bool,
+) -> Result<(), i32> {
+    // Function head: reset to the flash_next defaults.
+    *sel = EngineSel::default();
+    let engines = env::var("HALOGEN_IMAGE_ENGINES").unwrap_or_default();
+
+    if engines.is_empty() {
+        // Single-engine build (O40): honour HALOGEN_IMAGE_GEOM, no membership
+        // check. Unreachable through the package wrapper (its `:-` default
+        // refills the list); covered by the unit tests.
+        let geom = env::var("HALOGEN_IMAGE_GEOM")
+            .ok()
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "flash_next".to_string());
+        sel.geom = geom.clone();
+        if geom == "qwen4a3" {
+            sel.ngram_table_name = "qwen4-35b-a3b-ht4-ngram.hgn".to_string();
+            if env::var("HALOGEN_MODEL_ID").unwrap_or_default().is_empty() {
+                env::set_var("HALOGEN_MODEL_ID", "halogen-qwen4-35b-a3b");
+            }
+            let id = if case_glob("*.gguf", file) {
+                "a GGUF".to_string()
+            } else if is_file(file) {
+                hgn_model_id(file)
+            } else {
+                String::new()
+            };
+            if !id.is_empty() && !case_glob("qwen4-35b-a3b*", &id) && !soft {
+                eprintln!("halogen: {} is not a Qwen4-35B-A3B checkpoint (it is {id}); this build serves qwen4-35b-a3b-ht4.hgn only.", base_name(file));
+                return Err(1);
+            }
+        }
+        return Ok(());
+    }
+
+    // Membership branch: map the checkpoint to a geometry.
+    let geom;
+    if case_glob("*.gguf", file) {
+        geom = "flash_next";
+    } else {
+        let id = if is_file(file) {
+            let id = hgn_model_id(file);
+            if id.is_empty() {
+                return engine_refuse(
+                    file,
+                    "is not a halogen checkpoint (no HGN1 header) nor a GGUF.",
+                    soft,
+                );
+            }
+            id
+        } else {
+            String::new()
+        };
+        // The id case table, in the entrypoint's arm order (first match
+        // wins). Companion ids fold to their family only under
+        // ENGINE_COMPANION_OK=1.
+        let companions_qwen38 = [
+            "qwen3.8-flash-next-mtp*",
+            "qwen3.8-flash-next-ngram*",
+            "qwen3.8-flash-next-vision*",
+            "qwen3.8-flash-next-drafter*",
+            "qwen3.8-27b-vision*",
+        ];
+        let companions_qwen4 = [
+            "qwen4-35b-a3b*ngram*",
+            "qwen4-35b-a3b*mtp*",
+            "qwen4-35b-a3b*vision*",
+            "qwen4-35b-a3b*drafter*",
+        ];
+        if case_any(&companions_qwen38, &id) {
+            if companion_ok {
+                geom = if case_glob("qwen3.8-27b-*", &id) {
+                    "dense27"
+                } else {
+                    "flash_next"
+                };
+            } else {
+                return engine_refuse(
+                    file,
+                    &format!("is a companion file ({id}), not a model checkpoint."),
+                    soft,
+                );
+            }
+        } else if case_glob("qwen3.8-flash-next*", &id) {
+            geom = "flash_next";
+        } else if case_glob("qwen3.8-27b-*", &id) {
+            geom = "dense27";
+        } else if case_any(&companions_qwen4, &id) {
+            if companion_ok {
+                geom = "qwen4a3";
+            } else {
+                return engine_refuse(
+                    file,
+                    &format!("is a companion file ({id}), not a model checkpoint."),
+                    soft,
+                );
+            }
+        } else if case_glob("qwen4-35b-a3b*", &id) {
+            geom = "qwen4a3";
+        } else if case_any(&["Qwen/Qwen3.8-27B*", "Qwen3.8-27B*"], &id) {
+            return engine_refuse(
+                file,
+                &format!("is a Qwen3.8-27B file in halogen 0.1.x's format ({id}); the halogen:0.1.4 image serves it, this one serves the 27B from qwen38-27b-ht4.hgn."),
+                soft,
+            );
+        } else if id.is_empty() {
+            // Filename-pattern fallback (no header id / absent file).
+            let base = base_name(file);
+            geom = if case_glob("qwen38-27b-*.hgn", &base) {
+                "dense27"
+            } else if case_glob("qwen4-35b-a3b-*.hgn", &base) {
+                "qwen4a3"
+            } else {
+                "flash_next"
+            };
+        } else {
+            return engine_refuse(
+                file,
+                &format!("declares the model \"{id}\", which no engine in this image serves."),
+                soft,
+            );
+        }
+    }
+
+    if !list_has(&engines, geom) {
+        return engine_refuse(
+            file,
+            &format!("needs the {geom} engine, which this image does not carry."),
+            soft,
+        );
+    }
+
+    sel.geom = geom.to_string();
+    if geom != "flash_next" {
+        sel.bin = format!("flash_serve-{geom}");
+        sel.tools = format!("halogen-tools-{geom}");
+    }
+    env::set_var("HALOGEN_IMAGE_GEOM", geom);
+    env::set_var("HALOGEN_TOOLS_BIN", tools_export_path(&sel.tools));
+    if geom == "dense27" && env::var("HALOGEN_MODEL_ID").unwrap_or_default().is_empty() {
+        env::set_var("HALOGEN_MODEL_ID", "halogen-qwen3.8-27b");
+    }
+    if geom == "qwen4a3" {
+        sel.ngram_table_name = "qwen4-35b-a3b-ht4-ngram.hgn".to_string();
+        if env::var("HALOGEN_MODEL_ID").unwrap_or_default().is_empty() {
+            env::set_var("HALOGEN_MODEL_ID", "halogen-qwen4-35b-a3b");
+        }
+    }
+    Ok(())
+}
+
+/// bash `basename "$1"` (the entrypoint's refusals and notices all reduce
+/// paths this way).
+fn base_name(path: &str) -> String {
+    Path::new(path)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.to_string())
+}
+
+/// `verify_engine_file` (v0.22.3 entrypoint lines 100–107): the file a
+/// `verify` run dispatches on — the argument following any `--base` (last
+/// wins), swapped for `$HALOGEN_CHECKPOINT` when the inspected file's header
+/// declares exactly `qwen3.8-27b` and no `--base` was given.
+fn verify_engine_file(file: &str, extra: &[String], checkpoint: &str) -> String {
+    let mut selected = file.to_string();
+    let mut prev = String::new();
+    for arg in extra {
+        if prev == "--base" {
+            selected = arg.clone();
+        }
+        prev = arg.clone();
+    }
+    if selected == file && !checkpoint.is_empty() && hgn_model_id(file) == "qwen3.8-27b" {
+        return checkpoint.to_string();
+    }
+    selected
+}
+
+/// The context regime the engine family reports via `--ctx-info` (v0.22.3
+/// entrypoint lines 177–190, O48): native/served/capacity positions, the
+/// config's own static-YaRN factor (`0` = none) and the YaRN optimum. The
+/// bash defaults stand whenever the probe cannot run or answers nothing
+/// parseable — on the current host the reference engine reports exactly
+/// these defaults (`ctx 262144 262144 1048576 0 4`), while the sibling Rust
+/// `flash_serve` port does not answer the flag at all (probe fails →
+/// defaults): both sides derive the same regime (see the unit tests).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CtxInfo {
+    native: i64,
+    served: i64,
+    cap: i64,
+    /// Kept as the reported string: the gate compares `[ != 0 ]` textually.
+    yarn_cfg: String,
+    /// Reserved by the reference (reported, never consumed in the shipped
+    /// entrypoint regions); carried for faithfulness.
+    yarn_opt: String,
+}
+
+impl Default for CtxInfo {
+    fn default() -> Self {
+        Self {
+            native: 262144,
+            served: 262144,
+            cap: 1048576,
+            yarn_cfg: "0".to_string(),
+            yarn_opt: "4".to_string(),
+        }
+    }
+}
+
+impl CtxInfo {
+    /// `ctx_info` (lines 177–186): run `<engine> --ctx-info`, take the first
+    /// line whose six fields satisfy the awk predicate (`$1 == "ctx"`,
+    /// `NF == 6`, `$2..$4`/`$6` digits, `$5` digits-and-dots), and read the
+    /// five values. Any failure — no binary, non-zero exit, no matching line
+    /// — leaves the defaults.
+    fn probe(engine: Option<&Path>) -> Self {
+        let Some(engine) = engine else {
+            return Self::default();
+        };
+        let Ok(output) = Command::new(engine).arg("--ctx-info").output() else {
+            return Self::default();
+        };
+        if !output.status.success() {
+            return Self::default();
+        }
+        let Ok(text) = String::from_utf8(output.stdout) else {
+            return Self::default();
+        };
+        for line in text.lines() {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            if fields.len() != 6 || fields[0] != "ctx" {
+                continue;
+            }
+            let digits =
+                |value: &str| !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit());
+            let dotted = |value: &str| {
+                !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+            };
+            if !digits(fields[1]) || !digits(fields[2]) || !digits(fields[3]) {
+                continue;
+            }
+            if !dotted(fields[4]) || !digits(fields[5]) {
+                continue;
+            }
+            let parse = |value: &str| value.parse::<i64>().ok();
+            if let (Some(native), Some(served), Some(cap), Some(yarn_cfg)) = (
+                parse(fields[1]),
+                parse(fields[2]),
+                parse(fields[3]),
+                parse(fields[4]),
+            ) {
+                return Self {
+                    native,
+                    served,
+                    cap,
+                    yarn_cfg: yarn_cfg.to_string(),
+                    yarn_opt: fields[5].to_string(),
+                };
+            }
+        }
+        Self::default()
+    }
+}
+
 /// The derived engine settings the dispatch passes to `flash_serve` and
-/// `serve_api.py` (entrypoint lines 26–71).
+/// `serve_api.py` (entrypoint lines 26–71, reworked in v0.22.3 around the
+/// probed context regime).
 struct Engine {
     port: String,
     api_port: String,
@@ -373,24 +963,34 @@ struct Engine {
     queue_timeout: String,
 }
 
-/// Signal that the YaRN gate aborted the launch with exit 2.
+/// Signal that the context/YaRN gate aborted the launch with exit 2.
+#[derive(Debug)]
 struct Exit;
 
 impl Engine {
     /// Re-derive the settings exactly as the entrypoint does, including the
-    /// max-token cap note and the YaRN gate (which exits 2 before the
-    /// banner is printed).
-    fn derive() -> Result<Engine, Exit> {
+    /// max-token cap note (whose `past …` wording is probe-driven: `BIG_WHY`
+    /// is "the native 262144" when the engine reports 262144, else "262144
+    /// positions") and the three-way gate, which exits 2 before the banner.
+    fn derive(info: &CtxInfo) -> Result<Engine, Exit> {
         let port = env::var("HALOGEN_PORT").unwrap_or_else(|_| "8730".to_string());
         let api_port = env::var("HALOGEN_API_PORT").unwrap_or_else(|_| "8731".to_string());
         let bind = env::var("HALOGEN_BIND").unwrap_or_else(|_| "127.0.0.1".to_string());
         let slots = env::var("HALOGEN_KV_SLOTS").unwrap_or_else(|_| "4".to_string());
+        // The default ctx shrinks to what the engine serves (line 196–198).
+        let mut ctx_def = 262144;
+        if info.served < ctx_def {
+            ctx_def = info.served;
+        }
         // Non-numeric HALOGEN_CTX aborts bash via `[ -gt ]`; the port falls
         // back to the default (untested surface, documented).
-        let ctx_raw = env::var("HALOGEN_CTX").unwrap_or_else(|_| "262144".to_string());
-        let ctx = ctx_raw.parse::<i64>().unwrap_or(262144);
+        let ctx_raw = env::var("HALOGEN_CTX")
+            .ok()
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| ctx_def.to_string());
+        let ctx = ctx_raw.parse::<i64>().unwrap_or(ctx_def);
 
-        // KV pool derivation (lines 52–57): ctx*2 clamped to [ctx, 1048576].
+        // KV pool derivation (lines 200–205): ctx*2 clamped to [ctx, 1048576].
         let pool = match env::var("HALOGEN_KV_POOL_POSITIONS")
             .ok()
             .filter(|value| !value.is_empty())
@@ -409,14 +1009,26 @@ impl Engine {
             }
         };
 
-        // Max-token capping (lines 59–71).
-        let max_tok_raw = env::var("HALOGEN_MAX_TOK").unwrap_or_else(|_| "32768".to_string());
-        let mut max_tok = max_tok_raw.parse::<i64>().unwrap_or(32768);
+        // Max-token capping (lines 207–224): past BIG_CTX the arena shrinks
+        // to 16384 and the prompt-cache snapshot may move to file.
+        let big_why = if info.native == 262_144 {
+            "the native 262144"
+        } else {
+            "262144 positions"
+        };
+        let max_tok_raw = match env::var("HALOGEN_MAX_TOK") {
+            Ok(value) if !value.is_empty() => value,
+            _ => "32768".to_string(),
+        };
+        // bash `[ "$ENG_MAX_TOK" -gt N ]` on a non-numeric value raises a
+        // test error that evaluates FALSE (the `if` is skipped, the raw value
+        // is forwarded), so the cap and the final clamp simply never fire;
+        // mirror that with an Option instead of a silent default.
+        let max_tok = max_tok_raw.parse::<i64>().ok();
         let mut max_tok_out = max_tok_raw.clone();
-        if ctx > 262144 {
-            if max_tok > 16384 {
-                eprintln!("halogen: context {ctx_raw} is past the native 262144: HALOGEN_MAX_TOK {max_tok_raw} is capped at 16384 here (a larger prefill arena leaves a 1M KV cache no room to stay resident).");
-                max_tok = 16384;
+        if ctx > 262_144 {
+            if max_tok.is_some_and(|value| value > 16384) {
+                eprintln!("halogen: context {ctx_raw} is past {big_why}: HALOGEN_MAX_TOK {max_tok_raw} is capped at 16384 here (a larger prefill arena leaves a 1M KV cache no room to stay resident).");
                 max_tok_out = "16384".to_string();
             }
             let prompt_cache = env::var("HALOGEN_PROMPT_CACHE").unwrap_or_else(|_| "2".to_string());
@@ -425,21 +1037,66 @@ impl Engine {
             let cache_file = env::var("HALOGEN_CACHE_FILE").unwrap_or_default();
             if prompt_cache != "0" && cache_inplace == "0" && cache_file.is_empty() {
                 env::set_var("HALOGEN_CACHE_FILE", "/var/tmp/halogen-cache.snapshot");
-                eprintln!("halogen: context {ctx_raw} is past the native 262144 with HALOGEN_CACHE_INPLACE=0: the prompt cache snapshot goes to HALOGEN_CACHE_FILE=/var/tmp/halogen-cache.snapshot (up to 26.6 GiB at 1M; mount fast storage there, or set the path).");
+                eprintln!("halogen: context {ctx_raw} is past {big_why} with HALOGEN_CACHE_INPLACE=0: the prompt cache snapshot goes to HALOGEN_CACHE_FILE=/var/tmp/halogen-cache.snapshot (up to 26.6 GiB at 1M; mount fast storage there, or set the path).");
             }
         }
-        if max_tok > ctx {
+        if max_tok.is_some_and(|value| value > ctx) {
             max_tok_out = ctx.to_string();
         }
 
-        // YaRN gate (lines 73–80).
+        // The gate (lines 226–251): a config's own static YaRN reshapes the
+        // checks; otherwise the served cap and the native/YaRN ladder apply.
         let rope_yarn = env::var("HALOGEN_ROPE_YARN").unwrap_or_default();
-        if ctx > 262144 && rope_yarn.is_empty() {
-            eprintln!("halogen: HALOGEN_CTX={ctx_raw} is past the native 262144. Contexts up to 1048576 need HALOGEN_ROPE_YARN=<factor> (4 for 1M, 2 for 524288), the model's documented static YaRN, which changes its numerics at every position. Set it deliberately, or lower HALOGEN_CTX.");
+        if info.yarn_cfg != "0" {
+            // Transcribed from the entrypoint source: this branch needs an
+            // engine reporting a non-zero `yarn_cfg` field, which no engine
+            // on this host does — the sentence spacing follows the captured
+            // neighbours (echo joins its adjacent-string arguments with a
+            // single space). Unit-tested against the transcription.
+            if !rope_yarn.is_empty() {
+                let given = rope_yarn.parse::<f64>().unwrap_or(0.0);
+                let cfg = info.yarn_cfg.parse::<f64>().unwrap_or(0.0);
+                if given > 1.0 && given != cfg {
+                    eprintln!("halogen: HALOGEN_ROPE_YARN={rope_yarn}, but this model's own config applies static YaRN (factor {}) at every position. Unset HALOGEN_ROPE_YARN.", info.yarn_cfg);
+                    return Err(Exit);
+                }
+            }
+            if ctx > info.served {
+                eprintln!("halogen: HALOGEN_CTX={ctx_raw} is past {}, the longest context this model supports (its config's own static YaRN). Lower HALOGEN_CTX.", info.served);
+                return Err(Exit);
+            }
+        } else if info.cap <= info.served {
+            if ctx > info.served {
+                eprintln!("halogen: HALOGEN_CTX={ctx_raw} is past {}, the longest context this model supports in this engine (native {}). Lower HALOGEN_CTX.", info.served, info.native);
+                return Err(Exit);
+            }
+        } else if ctx > info.native && rope_yarn.is_empty() {
+            let cap_str = info.cap.to_string();
+            let cap_name = if info.cap == 1_048_576 {
+                "1M".to_string()
+            } else {
+                cap_str
+            };
+            // bash's `$((CTX_CAP / CTX_NATIVE))` dies on a zero divisor; the
+            // port must not panic on degenerate probe output either (the
+            // fields pass the digits predicate, so only 0 is reachable).
+            // A non-positive native yields the bare cap figure — the
+            // reference's own behaviour there is an arithmetic error that
+            // kills the script, not a message, so no wording is claimed.
+            let ratio = if info.native > 0 {
+                info.cap / info.native
+            } else {
+                0
+            };
+            let mut factors = format!("{ratio} for {cap_name}");
+            if ratio > 2 {
+                factors.push_str(&format!(", 2 for {}", info.native.saturating_mul(2)));
+            }
+            eprintln!("halogen: HALOGEN_CTX={ctx_raw} is past the native {}. Contexts up to {} need HALOGEN_ROPE_YARN=<factor> ({factors}), the model's documented static YaRN, which changes its numerics at every position. Set it deliberately, or lower HALOGEN_CTX.", info.native, info.cap);
             return Err(Exit);
         }
-        if !rope_yarn.is_empty() && ctx <= 262144 {
-            eprintln!("halogen: WARNING: HALOGEN_ROPE_YARN={rope_yarn} with HALOGEN_CTX={ctx_raw} at or under the native 262144. Static YaRN rescales every position; the model card advises it only when the context needs it.");
+        if info.yarn_cfg == "0" && !rope_yarn.is_empty() && ctx <= info.served {
+            eprintln!("halogen: WARNING: HALOGEN_ROPE_YARN={rope_yarn} with HALOGEN_CTX={ctx_raw} at or under the native {}. Static YaRN rescales every position; the model card advises it only when the context needs it.", info.served);
         }
 
         Ok(Engine {
@@ -667,17 +1324,21 @@ fn dir_writable(dir: &str) -> bool {
     true
 }
 
-/// bash `head -c 4 "$file"` — the first four bytes, if readable.
+/// bash `head -c 4 "$file"` — the first four bytes, if readable. Looped to
+/// exhaustion: a single `read` may legitimately return short even with more
+/// buffered, which `head -c 4` would never do.
 fn head4(path: &str) -> Option<[u8; 4]> {
     use std::io::Read;
     let mut file = fs::File::open(path).ok()?;
     let mut buf = [0u8; 4];
-    let read = file.read(&mut buf).ok()?;
-    if read == 4 {
-        Some(buf)
-    } else {
-        None
+    let mut filled = 0;
+    while filled < 4 {
+        match file.read(&mut buf[filled..]) {
+            Ok(0) | Err(_) => return None,
+            Ok(read) => filled += read,
+        }
     }
+    Some(buf)
 }
 
 /// `du -h "$file" | cut -f1` — the 1 KiB-block human size (used by
@@ -776,22 +1437,525 @@ fn host_preflight() -> bool {
     !bad
 }
 
-/// `need_ckpt` (lines 564–581): host preflight, tuning-plan copy and the
-/// checkpoint existence check with the exact message; the download and the
-/// GGUF/sidecar/vision/KV checks are deferred (module docs).
-fn need_ckpt(checkpoint: &str) -> Result<(), i32> {
+/// `need_ckpt` (v0.22.3 entrypoint lines 969–1000), structurally ported:
+/// host preflight, the concurrency-mode gate, the HARD engine selection, the
+/// delta probe, the dense27 composable refusal, the tuning-plan copy and the
+/// checkpoint existence check with the exact messages. The download
+/// planning (`maybe_download`, O45), `drafter_head`, the GGUF/sidecar/legacy/
+/// ngram/vision checks, the concurrency note's checkpoint-facts leg, the
+/// adapters' Python scan, the dense stack defaults' adapters leg and the
+/// KV/GTT budget notes are deferred (module docs).
+fn need_ckpt(checkpoint: &str, sel: &mut EngineSel) -> Result<(), i32> {
     if !host_preflight() {
         eprintln!("halogen: this container cannot run the server as started; nothing was downloaded or loaded.");
         return Err(1);
     }
-    tuning_plan_copy();
+    conc_mode_check(checkpoint)?;
+    // `maybe_download` deferred: fetch orchestration (network + hf binary).
+    engine_select(checkpoint, sel, false, false)?;
+    delta_setup(checkpoint, sel, false)?;
+    if sel.geom == "dense27" {
+        set_default("HALOGEN_FORK_GIB", "3");
+        if env::var("HALOGEN_COMPOSABLE_CONTEXT").unwrap_or_default() == "1" {
+            eprintln!("halogen: HALOGEN_COMPOSABLE_CONTEXT=1 is not available on Qwen3.8-27B in this release; unset it (the prompt cache works as usual).");
+            return Err(1);
+        }
+    }
+    tuning_plan_copy(&sel.geom);
     if !is_file(checkpoint) {
         eprintln!("halogen: no checkpoint at {checkpoint}");
         eprintln!("  mount it:  -v /path/to/models:/models:ro");
         eprintln!("  or point:  -e HALOGEN_CHECKPOINT=/models/<file>.hgn (or any shard of a GGUF)");
         return Err(1);
     }
+    // `is_gguf || drafter_head`, `check_gguf`/`check_sidecar`, `legacy_note`,
+    // `check_ngram_table` and `check_vision` deferred (module docs): all
+    // need a real checkpoint plus the engine/tools probes or network fetches.
+    conc_mode_note(checkpoint, &sel.geom)?;
+    adapters_setup(checkpoint)?;
+    dense_stack_defaults(&sel.geom);
+    // `kv_budget_note`/`gtt_note` deferred: host-memory assembly (the rate
+    // table they consume is ported as `kv_rates`/`cache_gib_for`).
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// v0.22.3 concurrency-mode autopilot (O42), adapters (O44), ledger rates
+// (O43) and the delta probe (O48)
+// ---------------------------------------------------------------------------
+
+/// A non-empty environment value (bash `-n "${VAR:-}"` guards).
+fn nonempty_env(key: &str) -> Option<String> {
+    env::var(key).ok().filter(|value| !value.is_empty())
+}
+
+/// The `${HALOGEN_IMAGE_GEOM:-flash_next}` reading (the EXPORTED geometry).
+fn geom_exported() -> String {
+    nonempty_env("HALOGEN_IMAGE_GEOM").unwrap_or_else(|| "flash_next".to_string())
+}
+
+/// `is_gguf` (line 1002): the checkpoint file exists and starts with `GGUF`.
+fn is_gguf_path(checkpoint: &str) -> bool {
+    is_file(checkpoint) && head4(checkpoint) == Some(*b"GGUF")
+}
+
+/// The checkpoint shapes the concurrency mode refuses or auto-offs
+/// (`case ... in *.gguf|*/qwen38-flash-next-w4b.hgn)`).
+fn conc_bad_format(checkpoint: &str) -> bool {
+    case_glob("*.gguf", checkpoint) || case_glob("*/qwen38-flash-next-w4b.hgn", checkpoint)
+}
+
+/// `conc_mode_auto`'s decision (lines 762–780) as a pure function: the
+/// first applicable reason (drafting overrides, drafting off, a
+/// non-current-format checkpoint, an unmeasured geometry) and the mode it
+/// implies. An empty reason means the mode is on silently.
+fn conc_auto_decision(checkpoint: &str, geom: &str) -> (String, &'static str) {
+    if let Some(value) = nonempty_env("HALOGEN_HT_TG_DEC") {
+        if value != "1" {
+            return (format!("HALOGEN_HT_TG_DEC={value} is set"), "0");
+        }
+    }
+    if let Some(value) = nonempty_env("HALOGEN_TICK_TG") {
+        if value != "1" {
+            return (format!("HALOGEN_TICK_TG={value} is set"), "0");
+        }
+    }
+    let mtp = nonempty_env("HALOGEN_MTP").unwrap_or_else(|| "1".to_string());
+    if mtp.starts_with('0') {
+        return (format!("HALOGEN_MTP={mtp} turns drafting off"), "0");
+    }
+    if conc_bad_format(checkpoint) {
+        return (
+            format!(
+                "{} is not in this server's current format",
+                base_name(checkpoint)
+            ),
+            "0",
+        );
+    }
+    if geom != "flash_next" && geom != "qwen4a3" {
+        return (
+            format!("the mode has not been measured on this model (the {geom} engine)"),
+            "0",
+        );
+    }
+    (String::new(), "1")
+}
+
+/// `conc_mode_auto` (lines 762–780) with its side effects: the decision
+/// becomes the exported `HALOGEN_CONC_MODE`, and a reasoned shut-off prints
+/// the off line (stderr). Sets the process-global `CONC_AUTO` flag (the
+/// entrypoint's internal variable) that `conc_mode_note` reads.
+fn conc_mode_auto(checkpoint: &str) {
+    let (why, mode) = conc_auto_decision(checkpoint, &geom_exported());
+    CONC_AUTO_FLAG.store(true, std::sync::atomic::Ordering::Relaxed);
+    if why.is_empty() {
+        env::set_var("HALOGEN_CONC_MODE", mode);
+        return;
+    }
+    env::set_var("HALOGEN_CONC_MODE", "0");
+    eprintln!("halogen: the concurrency mode is off for this start: {why} (HALOGEN_CONC_MODE=0 says so explicitly).");
+}
+
+/// `conc_mode_file_refuse` (lines 755–761): the three-line refusal and its
+/// exit code 2.
+fn conc_mode_file_refuse(checkpoint: &str) -> i32 {
+    eprintln!("halogen: HALOGEN_CONC_MODE=1 needs a checkpoint in this server's current format (the default, qwen38-flash-next-v2.hgn, is one), and this start serves {checkpoint}.");
+    eprintln!("  With that file the concurrency mode would serve no more requests together than the default mode does.");
+    eprintln!(
+        "  Unset HALOGEN_CONC_MODE, or point HALOGEN_CHECKPOINT at a current file. Not starting."
+    );
+    2
+}
+
+/// `conc_mode_check` (lines 781–809): unset/empty auto-decides; `0` passes;
+/// `1` faces the combination refusals (bad value → 1, drafting overrides or
+/// `HALOGEN_MTP=0*` or a non-current-format checkpoint → 2).
+fn conc_mode_check(checkpoint: &str) -> Result<(), i32> {
+    // `${HALOGEN_CONC_MODE:-}`: unset AND set-but-empty both auto-decide.
+    match env::var("HALOGEN_CONC_MODE")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .as_deref()
+    {
+        None => {
+            conc_mode_auto(checkpoint);
+            return Ok(());
+        }
+        Some("0") => return Ok(()),
+        Some("1") => {}
+        Some(value) => {
+            eprintln!("halogen: HALOGEN_CONC_MODE={value} is not a setting: use 1 for the concurrency mode, or leave it unset");
+            return Err(1);
+        }
+    }
+    let mut bad = String::new();
+    if let Some(value) = nonempty_env("HALOGEN_HT_TG_DEC") {
+        if value != "1" {
+            push_bad(&mut bad, &format!("HALOGEN_HT_TG_DEC={value}"));
+        }
+    }
+    if let Some(value) = nonempty_env("HALOGEN_TICK_TG") {
+        if value != "1" {
+            push_bad(&mut bad, &format!("HALOGEN_TICK_TG={value}"));
+        }
+    }
+    if !bad.is_empty() {
+        eprintln!("halogen: HALOGEN_CONC_MODE=1 cannot be combined with{bad}.");
+        eprintln!("  The concurrency mode decides that itself and the engine would ignore the value given.");
+        eprintln!("  Unset it, or unset HALOGEN_CONC_MODE to keep it. Not starting.");
+        return Err(2);
+    }
+    let mtp = nonempty_env("HALOGEN_MTP").unwrap_or_else(|| "1".to_string());
+    if mtp.starts_with('0') {
+        eprintln!("halogen: HALOGEN_CONC_MODE=1 cannot be combined with HALOGEN_MTP={mtp}.");
+        eprintln!("  The concurrency mode is requests drafting together, and HALOGEN_MTP={mtp} turns drafting off: the server would");
+        eprintln!("  draft nothing, run one request alone slower than the default mode does, and gain only from 9 requests at once.");
+        eprintln!("  Unset HALOGEN_MTP, or unset HALOGEN_CONC_MODE. Not starting.");
+        return Err(2);
+    }
+    if conc_bad_format(checkpoint) {
+        return Err(conc_mode_file_refuse(checkpoint));
+    }
+    Ok(())
+}
+
+/// bash `bad="${bad:+$bad and }ITEM"` accumulation.
+fn push_bad(bad: &mut String, item: &str) {
+    if bad.is_empty() {
+        bad.push_str(item);
+    } else {
+        bad.push_str(" and ");
+        bad.push_str(item);
+    }
+}
+
+/// `conc_mode_note` (lines 810–829): the mode-ON announcement (stdout) or,
+/// for an auto-decided start whose checkpoint turns out non-current, the
+/// auto shut-off line; an explicitly-set `1` on such a checkpoint is refused
+/// (exit 2). The `ckpt_facts` precision leg is deferred (needs the engine's
+/// `--resident-gib` probe): only the GGUF shape is detected here.
+fn conc_mode_note(checkpoint: &str, geom: &str) -> Result<(), i32> {
+    let mode = env::var("HALOGEN_CONC_MODE").unwrap_or_default();
+    if mode != "1" {
+        conc_mode_defaults(checkpoint, geom);
+        return Ok(());
+    }
+    let off = is_gguf_path(checkpoint);
+    if off {
+        // The auto flag is process-global (set by `conc_mode_auto` in the
+        // check step far above in the same single-threaded flow).
+        if conc_auto_was_set() {
+            env::set_var("HALOGEN_CONC_MODE", "0");
+            eprintln!("halogen: the concurrency mode is off for this start: {} is not in this server's current format (HALOGEN_CONC_MODE=0 says so explicitly).", base_name(checkpoint));
+            conc_mode_defaults(checkpoint, geom);
+            return Ok(());
+        }
+        return Err(conc_mode_file_refuse(checkpoint));
+    }
+    let slots = env::var("HALOGEN_KV_SLOTS").unwrap_or_else(|_| "4".to_string());
+    let source = if conc_auto_was_set() {
+        "the default; HALOGEN_CONC_MODE=0 turns it off"
+    } else {
+        "HALOGEN_CONC_MODE=1"
+    };
+    println!("halogen: concurrency mode ON ({source}): up to 8 requests at a time are served with drafting, 9 to 16 together without it; this start has {slots} slots (HALOGEN_KV_SLOTS: how many requests are served at once). A reply can differ from the reply of a start with HALOGEN_CONC_MODE=0.");
+    conc_mode_defaults(checkpoint, geom);
+    Ok(())
+}
+
+/// The `CONC_AUTO` flag lives in a process-global because the note runs far
+/// from the check in the call graph (single-threaded launcher flow).
+static CONC_AUTO_FLAG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn conc_auto_was_set() -> bool {
+    CONC_AUTO_FLAG.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn conc_mode_defaults(checkpoint: &str, geom: &str) {
+    let mut cur = 1;
+    if is_gguf_path(checkpoint) || conc_bad_format(checkpoint) {
+        cur = 0;
+    }
+    // The `ckpt_facts`/CK_OWN_PREC leg is deferred (engine probe).
+    if geom == "qwen4a3" {
+        cur = 0;
+    }
+    if cur == 1 {
+        set_default("HALOGEN_NGRAM_DEC_EARLY", "1");
+    }
+    if env::var("HALOGEN_CONC_MODE").unwrap_or_default() != "1" {
+        return;
+    }
+    let exported = geom_exported();
+    let mut int = 3;
+    if exported != "flash_next" && exported != "qwen4a3" {
+        int = 0;
+    }
+    let mut tick_one = 3;
+    if geom == "qwen4a3" {
+        tick_one = 7;
+    }
+    set_default("HALOGEN_CONC_HEADS", "1");
+    set_default("HALOGEN_TICK_ONE", &tick_one.to_string());
+    set_default("HALOGEN_HT_TG_RING", "1");
+    set_default("HALOGEN_CONC_SHAPE", "mode");
+    set_default("HALOGEN_JHEAD_LAST_ROW", "1");
+    set_default("HALOGEN_HT_INT", &int.to_string());
+    if geom == "qwen4a3" {
+        set_default("HALOGEN_WIDE_PASS", "1307967");
+        set_default("HALOGEN_HT_WIDE_TILE", "2");
+        set_default("HALOGEN_HT_DN889", "1");
+    }
+    if geom == "flash_next" || geom == "qwen4a3" {
+        set_default("HALOGEN_PLD_SAMPLED", "1");
+    }
+}
+
+/// `adapters_setup` (lines 857–900), launcher side: the directory scan
+/// guard, the Qwen3.8-27B-only notice and the mutual-exclusion refusal. The
+/// `lora_to_hgn.py --scan` execution and its summary lines are deferred
+/// (module docs): they need a real dense27 checkpoint plus the Python scan.
+fn adapters_setup(checkpoint: &str) -> Result<(), i32> {
+    let dir = format!("{}/adapters", parent_dir(checkpoint));
+    if !Path::new(&dir).is_dir() {
+        return Ok(());
+    }
+    if is_gguf_path(checkpoint) {
+        return Ok(());
+    }
+    let geom = geom_exported();
+    if geom == "flash_next" || geom == "qwen4a3" {
+        eprintln!(
+            "halogen: adapters are served on Qwen3.8-27B only; {dir} is not read on this model"
+        );
+        return Ok(());
+    }
+    let mut bad = String::new();
+    if env::var("HALOGEN_CONC_MODE").unwrap_or_default() == "1" {
+        push_bad(&mut bad, "HALOGEN_CONC_MODE=1");
+    }
+    match nonempty_env("HALOGEN_HT_INT") {
+        Some(value) if value != "0" => push_bad(&mut bad, &format!("HALOGEN_HT_INT={value}")),
+        _ => {}
+    }
+    if env::var("HALOGEN_COMPOSABLE_CONTEXT").unwrap_or_default() == "1" {
+        push_bad(&mut bad, "HALOGEN_COMPOSABLE_CONTEXT=1");
+    }
+    if nonempty_env("HALOGEN_LORA").is_some() {
+        push_bad(&mut bad, "HALOGEN_LORA");
+    }
+    if !bad.is_empty() {
+        eprintln!("halogen: {dir} holds adapters, and they cannot be served together with {bad}.");
+        eprintln!("  Unset {bad} (HALOGEN_CONC_MODE=0 keeps the default mode), or move the adapters/ folder away. Not starting.");
+        return Err(1);
+    }
+    Ok(())
+}
+
+/// `dense_stack_defaults` (lines 901–911): the dense27-only export block
+/// (adapters force `HALOGEN_HT_INT=0`; the notice line lives in
+/// `head_trunk_defaults`).
+fn dense_stack_defaults(geom: &str) {
+    if geom != "dense27" {
+        return;
+    }
+    let mut int = 3;
+    if nonempty_env("HALOGEN_ADAPTERS").is_some() {
+        int = 0;
+    }
+    set_default("HALOGEN_HT_INT", &int.to_string());
+    set_default("HALOGEN_MATMUL_NEAR", "1");
+    set_default("HALOGEN_HT_TRUNK_GEMM", "3072");
+    set_default("HALOGEN_HT_DOWN_DIRECT", "1");
+    set_default("HALOGEN_ATTN_FA", "32");
+}
+
+/// `head_trunk_defaults` (lines 912–926): the trunk notice (stderr). The
+/// `ckpt_facts`/precision leg of the `HALOGEN_HT_INT=3` default is deferred
+/// (engine probe); the subshell mode peek reproduces `conc_mode_auto`'s
+/// decision without touching the parent's `CONC_AUTO` flag.
+fn head_trunk_defaults(checkpoint: &str, geom: &str) {
+    if geom == "dense27" {
+        dense_stack_defaults(geom);
+    } else {
+        let mode = match env::var("HALOGEN_CONC_MODE").ok() {
+            Some(value) if !value.is_empty() => value,
+            _ => conc_auto_decision(checkpoint, &geom_exported())
+                .1
+                .to_string(),
+        };
+        if mode == "1" && !is_gguf_path(checkpoint) {
+            // The `ckpt_facts && CK_OWN_PREC == 1` guard is deferred.
+            set_default("HALOGEN_HT_INT", "3");
+        }
+    }
+    let ht_int = env::var("HALOGEN_HT_INT").unwrap_or_default();
+    let ht_int = if ht_int.is_empty() { "0" } else { &ht_int };
+    eprintln!(
+        "halogen head: the server's trunk for {}: HALOGEN_HT_INT={ht_int}",
+        base_name(checkpoint)
+    );
+}
+
+/// Route a `delta_setup` line to stdout or stderr (the `head`/`profile` arms
+/// invoke the function with `>&2`; `need_ckpt` leaves it on stdout).
+fn emit_routed(msg: &str, to_stderr: bool) {
+    if to_stderr {
+        eprintln!("{msg}");
+    } else {
+        println!("{msg}");
+    }
+}
+
+/// `delta_check_line` (v0.22.3 entrypoint lines 931–934): run the engine
+/// family binary with `--delta-check <ckpt>`, capturing the merged
+/// stdout+stderr and the exit code. A missing binary records 127 (bash's
+/// `|| DC_RC=$?` around a failed command).
+fn delta_check(engine: Option<&Path>, checkpoint: &str) -> (i32, String) {
+    let Some(engine) = engine else {
+        return (127, String::new());
+    };
+    match Command::new(engine)
+        .arg("--delta-check")
+        .arg(checkpoint)
+        .output()
+    {
+        Ok(output) => {
+            // bash `|| DC_RC=$?` records a signal death as 128+signo.
+            #[cfg(unix)]
+            let rc = output
+                .status
+                .code()
+                .or_else(|| output.status.signal().map(|signal| 128 + signal))
+                .unwrap_or(1);
+            #[cfg(not(unix))]
+            let rc = output.status.code().unwrap_or(1);
+            // bash captures the two streams interleaved (`2>&1`); the port
+            // concatenates stdout-then-stderr. Immaterial for the `delta`
+            // line scan and the ≤3-line `why` excerpt (the engine writes its
+            // verdict lines to one stream), noted as a documented surface.
+            (
+                rc,
+                String::from_utf8_lossy(&output.stdout).into_owned()
+                    + &String::from_utf8_lossy(&output.stderr),
+            )
+        }
+        Err(_) => (127, String::new()),
+    }
+}
+
+/// `delta_setup` (lines 936–967), structural port: the fine-tune delta
+/// probe and its verdict wordings (0 recognised-over / 2 base-not-beside /
+/// 3 made-over-a-different-base / * unreadable). The rc-2 `hf download`
+/// fetch leg is DEFERRED (network + a models-volume write; the matrix never
+/// sets `HALOGEN_DOWNLOAD`): with the fetch skipped, the rc-2 refusal below
+/// is what a fetch-less host converges to anyway. The `DELTA_BASE` side
+/// effect feeds the deferred `drafter_head` only.
+fn delta_setup(checkpoint: &str, sel: &EngineSel, to_stderr: bool) -> Result<(), i32> {
+    if !is_file(checkpoint) || head4(checkpoint) == Some(*b"GGUF") {
+        return Ok(());
+    }
+    let (rc, out) = delta_check(sel.bin_path().as_deref(), checkpoint);
+    if rc == 1 {
+        return Ok(());
+    }
+    // `awk '$1 == "delta" {print $2; exit}'` over the merged output.
+    let mut name = String::new();
+    for line in out.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() >= 2 && fields[0] == "delta" {
+            name = fields[1].to_string();
+            break;
+        }
+    }
+    if name.is_empty() {
+        return Ok(());
+    }
+    let dir = parent_dir(checkpoint);
+    // `grep -v '^delta ' | head -3` — the engine's explanation lines.
+    let why: String = out
+        .lines()
+        .filter(|line| !line.starts_with("delta "))
+        .take(3)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let base = base_name(checkpoint);
+    match rc {
+        0 => {
+            emit_routed(
+                &format!("halogen: {base} is a fine-tune's changed tensors over {name} (beside it, its identity verified)"),
+                to_stderr,
+            );
+            Ok(())
+        }
+        2 => {
+            emit_routed(
+                &format!(
+                    "halogen: {base} is a fine-tune's changes over {name}, which is not in {dir}."
+                ),
+                to_stderr,
+            );
+            emit_routed(
+                &format!("  Put the published {name} beside it, or start once with HALOGEN_DOWNLOAD set and the volume read-write."),
+                to_stderr,
+            );
+            Err(1)
+        }
+        3 => {
+            emit_routed(
+                &format!(
+                    "halogen: {base} was made over a different {name} than the one in {dir}: {why}"
+                ),
+                to_stderr,
+            );
+            emit_routed(
+                &format!(
+                    "  Use the {name} it was made against, or make the delta again over this one."
+                ),
+                to_stderr,
+            );
+            Err(1)
+        }
+        _ => {
+            emit_routed(
+                &format!("halogen: {base} cannot be read as a delta: {why}"),
+                to_stderr,
+            );
+            Err(1)
+        }
+    }
+}
+
+/// The per-geometry KV rate table `kv_rates` (lines 244–256): positions
+/// per page (`pp`), cache rows (`rows`) and per-slot bytes (`slot_bytes`),
+/// halved under `HALOGEN_KV8=1`. Consumed by [`cache_gib_for`] and the
+/// (deferred) `kv_budget_note`/`gtt_note` assemblies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KvRates {
+    pub pp: u64,
+    pub rows: u64,
+    pub slot_bytes: u64,
+}
+
+pub fn kv_rates(geom: &str, kv8: bool) -> KvRates {
+    match geom {
+        "dense27" => KvRates {
+            pp: if kv8 { 41360 } else { 74816 },
+            rows: if kv8 { 36176 } else { 69632 },
+            slot_bytes: 160781653,
+        },
+        "qwen4a3" => KvRates {
+            pp: if kv8 { 14456 } else { 25280 },
+            rows: if kv8 { 11704 } else { 22528 },
+            slot_bytes: 67108864,
+        },
+        _ => KvRates {
+            pp: if kv8 { 16712 } else { 29500 },
+            rows: if kv8 { 13832 } else { 26624 },
+            slot_bytes: 120586240,
+        },
+    }
 }
 
 /// `need_tokenizer` (lines 733–747), verbatim messages.
@@ -811,6 +1975,45 @@ fn need_tokenizer(checkpoint: &str) -> Result<(), i32> {
         eprintln!("  or point HALOGEN_TOKENIZER at a FLAT tokenizer dir");
         eprintln!("  (cp -L out of an HF snapshot; symlinks dangle in a container)");
         return Err(1);
+    }
+
+    // v0.22.3 (entrypoint lines 1250–1266): the chat-template family
+    // cross-check. `grep -q` over the template decides the family; the
+    // pair (selected geometry, family) refuses on a mismatch. The port
+    // reads the template as UTF-8 (a Jinja template is text; bash's grep
+    // would still match byte content — noted, untested surface).
+    let chat_template = env::var("HALOGEN_CHAT_TEMPLATE").unwrap_or_default();
+    let tj = format!("{tokenizer}/chat_template.jinja");
+    if chat_template.is_empty() && is_file(&tj) && is_file(checkpoint) {
+        let family = match fs::read_to_string(&tj) {
+            Ok(template) if template.contains("<|im_start|>tool") => "qwen4",
+            Ok(template) if template.contains("<tool_response>") => "qwen3",
+            _ => "",
+        };
+        let geom = env::var("HALOGEN_IMAGE_GEOM")
+            .ok()
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "flash_next".to_string());
+        match (geom.as_str(), family) {
+            ("qwen4a3", "qwen3") => {
+                eprintln!("halogen: the tokenizer in {tokenizer} is Qwen 3.x's, and {} is Qwen4-35B-A3B: its chat format differs.", base_name(checkpoint));
+                eprintln!("  Point HALOGEN_TOKENIZER at Qwen4-35B-A3B's tokenizer folder (the one its weights repo ships). Not starting.");
+                return Err(1);
+            }
+            ("qwen4a3", _) => {
+                if !is_file(&format!("{tokenizer}/generation_config.json")) {
+                    eprintln!("halogen: NOTE no generation_config.json in {tokenizer}: put the model's own there (it declares the model's second end-of-turn id).");
+                }
+            }
+            (_, "qwen4") => {
+                eprintln!("halogen: the tokenizer in {tokenizer} is Qwen4's, and {} is not a Qwen4 model: its chat format differs.", base_name(checkpoint));
+                eprintln!(
+                    "  Point HALOGEN_TOKENIZER at this model's own tokenizer folder. Not starting."
+                );
+                return Err(1);
+            }
+            _ => {}
+        }
     }
     Ok(())
 }
@@ -881,16 +2084,32 @@ fn need_head(dir: &str) -> Result<String, i32> {
     Ok(head)
 }
 
-/// `tuning_plan_copy` (lines 481–490): copy the baked tuning plan to /tmp
-/// when the environment still points at it.
-fn tuning_plan_copy() {
-    let baked = WRAPPER_DEFAULTS
-        .iter()
-        .find(|(key, _)| *key == "HALOGEN_MATMUL_TUNING_FILE")
-        .map(|(_, value)| value.to_string())
-        .unwrap_or_default();
+/// `tuning_plan_copy` (v0.22.3 entrypoint lines 652–668, O46): copy the
+/// baked tuning plan to /tmp when the environment still points at it. The
+/// baked name is geometry-selected: `flash-tune.plan` for flash_next
+/// (itself retuned per release), `dense27-tune.plan` for dense27 when the
+/// package carries it, and for qwen4a3 the plan is REQUIRED — a missing
+/// `qwen4a3-tune.plan` unsets `HALOGEN_MATMUL_TUNING_FILE` altogether (the
+/// nix package ships only the flash plan; the image carries all three).
+fn tuning_plan_copy(geom: &str) {
+    let plan = |name: &str| Path::new(REF_ROOT).join("opt/halogen").join(name);
     let current = env::var("HALOGEN_MATMUL_TUNING_FILE").unwrap_or_default();
-    if current != baked || !is_file(&baked) {
+    if current != plan("flash-tune.plan").display().to_string() {
+        return;
+    }
+    let mut baked = plan("flash-tune.plan");
+    if geom == "dense27" && is_file(&plan("dense27-tune.plan").display().to_string()) {
+        baked = plan("dense27-tune.plan");
+    }
+    if geom == "qwen4a3" {
+        let qwen4 = plan("qwen4a3-tune.plan");
+        if !is_file(&qwen4.display().to_string()) {
+            env::remove_var("HALOGEN_MATMUL_TUNING_FILE");
+            return;
+        }
+        baked = qwen4;
+    }
+    if !is_file(&baked.display().to_string()) {
         return;
     }
     if fs::copy(&baked, "/tmp/halogen-tune.plan").is_ok() {
@@ -1122,15 +2341,24 @@ fn agent_guard_inject(mode: &str, existing: &str) -> String {
     models
 }
 
-/// `cache_gib` from `kv_budget_note` (v0.20.5 entrypoint line 111) as a
-/// function of the derived engine's `ENG_SLOTS`/`ENG_CTX` plus the
-/// environment: the awk's `${VAR:-default}` inputs are resolved, then its
-/// expression applied. The reply-end term (`rp`, HALOGEN_CACHE_REPLY,
-/// suppressed when HALOGEN_PROMPT_CACHE=1) is the 0.20.5 addition. The
-/// string comparisons (`ip`, `s3`, `fu`, `rp`, `pm`) follow awk's string
-/// semantics; `s`, `br`, `rr`, `n` take awk's numeric semantics (a
-/// non-numeric value counts as 0).
+/// `cache_gib` from `kv_budget_note` as a function of the derived engine's
+/// `ENG_SLOTS`/`ENG_CTX` plus the environment: the awk's `${VAR:-default}`
+/// inputs are resolved, then its expression applied. The reply-end term
+/// (`rp`, HALOGEN_CACHE_REPLY, suppressed when HALOGEN_PROMPT_CACHE=1) is
+/// the 0.20.5 addition; v0.22.3 makes the row and per-slot figures
+/// geometry-driven (O43 — `kv_rates`), which for flash_next reproduces the
+/// 0.20.5 constants exactly (26624/13832 rows, 115 MiB per slot). The string
+/// comparisons (`ip`, `s3`, `fu`, `rp`, `pm`) follow awk's string semantics;
+/// `s`, `br`, `rr`, `n` take awk's numeric semantics (a non-numeric value
+/// counts as 0).
 pub fn cache_gib(slots: &str, ctx: &str) -> String {
+    cache_gib_for("flash_next", slots, ctx)
+}
+
+/// The geometry-aware form (v0.22.3): `geom` selects the `kv_rates` row and
+/// slot-byte figures; the `HALOGEN_KV8=1` halving applies within the
+/// geometry.
+pub fn cache_gib_for(geom: &str, slots: &str, ctx: &str) -> String {
     let get = |key: &str, default: &str| {
         env::var(key)
             .ok()
@@ -1145,11 +2373,9 @@ pub fn cache_gib(slots: &str, ctx: &str) -> String {
     let snap3 = get("HALOGEN_CACHE_SNAP3", "1");
     let full = get("HALOGEN_CACHE_FULL", "1");
     let reply = get("HALOGEN_CACHE_REPLY", "1");
-    let kv_rows = if env::var("HALOGEN_KV8").unwrap_or_default() == "1" {
-        "13832"
-    } else {
-        "26624"
-    };
+    let kv8 = env::var("HALOGEN_KV8").unwrap_or_default() == "1";
+    let rates = kv_rates(geom, kv8);
+    let kv_rows = rates.rows as f64;
     let n = if entries.is_empty() {
         let per_slot = 1.0
             + awk_num(&branches) * (if snap3 == "0" { 1.0 } else { 2.0 })
@@ -1166,9 +2392,9 @@ pub fn cache_gib(slots: &str, ctx: &str) -> String {
     let gib = if prompt_cache == "0" || !cache_file.is_empty() {
         0.0
     } else if cache_inplace != "0" {
-        n * 115.0 * 1048576.0 / 1073741824.0
+        n * rates.slot_bytes as f64 / 1073741824.0
     } else {
-        awk_num(ctx) * awk_num(kv_rows) / 1073741824.0
+        awk_num(ctx) * kv_rows / 1073741824.0
     };
     format!("{gib:.1}")
 }
@@ -1341,7 +2567,7 @@ pub fn npu_convert_flags(vis: Option<&str>, aud: Option<&str>) -> Vec<String> {
 /// so the host-mount fallback is the live path and the image-XRT branch
 /// stays data-driven: it only fires when these files exist.
 const NPU_RECORD_DIR: &str =
-    "/nix/store/lyvyw7njybryws0gizlvxpx337p33xnh-halogen-flash-server-0.20.5/opt/halogen/npu";
+    "/nix/store/gncmmh5332zygm0my4dbwhblaza48g41-halogen-flash-server-0.22.3/opt/halogen/npu";
 
 /// The three XRT libraries `npu_xrt_own` checks (entrypoint line 1472).
 const XRT_LIBS: [&str; 3] = [
@@ -1575,10 +2801,12 @@ pub fn npu_floor_notice(room_s: u64) -> String {
 // Mode implementations (spec: "The dispatch table")
 // ---------------------------------------------------------------------------
 
-/// `all` (lines 1674–1720): engine + front end. The NPU-alone branch, the
-/// watchdog and the wait -n restart loop are deferred (module docs).
-fn start_all(eng: &Engine, checkpoint: &str) -> i32 {
-    if let Err(code) = need_ckpt(checkpoint) {
+/// `all` (v0.22.3 lines 2367–2410): engine + front end. The NPU-alone
+/// branch, the watchdog and the wait -n restart loop are deferred (module
+/// docs). The engine spawn uses the SELECTED family binary
+/// (`${_hg_flash_serve:-$ENGINE_BIN}`, O41).
+fn start_all(eng: &Engine, checkpoint: &str, sel: &mut EngineSel) -> i32 {
+    if let Err(code) = need_ckpt(checkpoint, sel) {
         return code;
     }
     if let Err(code) = need_tokenizer(checkpoint) {
@@ -1587,7 +2815,7 @@ fn start_all(eng: &Engine, checkpoint: &str) -> i32 {
     if let Err(code) = check_defaults(eng) {
         return code;
     }
-    let Some(serve) = resolve_sibling("flash_serve", Some("_hg_flash_serve")) else {
+    let Some(serve) = sel.bin_path() else {
         return 127;
     };
     // `all` hard-codes the bind address (spec: "all/bench hard-code 127.0.0.1").
@@ -1630,14 +2858,15 @@ fn start_all(eng: &Engine, checkpoint: &str) -> i32 {
     rc
 }
 
-/// `engine` (lines 1017–1059): spawn `flash_serve` with the derived flag
-/// set, wait, report, exit with the engine's code (`stop_clean` without a
-/// signal trap reduces to the engine's rc; module docs).
-fn start_engine(eng: &Engine, checkpoint: &str) -> i32 {
-    if let Err(code) = need_ckpt(checkpoint) {
+/// `engine` (v0.22.3 lines 1042–1059): spawn the selected family
+/// `flash_serve` with the derived flag set, wait, report, exit with the
+/// engine's code (`stop_clean` without a signal trap reduces to the engine's
+/// rc; module docs).
+fn start_engine(eng: &Engine, checkpoint: &str, sel: &mut EngineSel) -> i32 {
+    if let Err(code) = need_ckpt(checkpoint, sel) {
         return code;
     }
-    let Some(serve) = resolve_sibling("flash_serve", Some("_hg_flash_serve")) else {
+    let Some(serve) = sel.bin_path() else {
         return 127;
     };
     let args = eng.serve_args(&eng.bind, checkpoint);
@@ -1673,11 +2902,19 @@ fn start_api(eng: &Engine, checkpoint: &str) -> i32 {
     exec_program(&python, &args, &[])
 }
 
-/// `bench`/`sweep` (lines 1721–1775): engine + front end + the bench tool.
-/// The `/health` poll and the log `tee` are deferred (module docs).
-fn start_bench_sweep(mode: &str, eng: &Engine, checkpoint: &str, rest: &[String]) -> i32 {
+/// `bench`/`sweep` (v0.22.3 lines 2411–2470): engine + front end + the
+/// bench tool. The `/health` poll (now driven by the `halogen-healthcheck`
+/// binary, O50 — a sibling crate's contract) and the log `tee` are deferred
+/// (module docs).
+fn start_bench_sweep(
+    mode: &str,
+    eng: &Engine,
+    checkpoint: &str,
+    sel: &mut EngineSel,
+    rest_args: &[String],
+) -> i32 {
     text_only_mode(mode);
-    if let Err(code) = need_ckpt(checkpoint) {
+    if let Err(code) = need_ckpt(checkpoint, sel) {
         return code;
     }
     if let Err(code) = need_tokenizer(checkpoint) {
@@ -1686,7 +2923,7 @@ fn start_bench_sweep(mode: &str, eng: &Engine, checkpoint: &str, rest: &[String]
     if let Err(code) = check_defaults(eng) {
         return code;
     }
-    let Some(serve) = resolve_sibling("flash_serve", Some("_hg_flash_serve")) else {
+    let Some(serve) = sel.bin_path() else {
         return 127;
     };
     let args = eng.serve_args("127.0.0.1", checkpoint);
@@ -1711,7 +2948,7 @@ fn start_bench_sweep(mode: &str, eng: &Engine, checkpoint: &str, rest: &[String]
         )
     });
 
-    let rc = run_bench_tool(mode, eng, rest);
+    let rc = run_bench_tool(mode, eng, rest_args);
     let _ = engine.kill();
     let _ = engine.wait();
     if let Some(mut api) = api {
@@ -1814,42 +3051,77 @@ fn convert(argv: &[String]) -> i32 {
     rc
 }
 
-/// `inspect`/`verify` (lines 1801–1821): resolve FILE (first non-flag
-/// argument, else the checkpoint), require it, `exec halogen-tools`.
+/// `inspect`/`verify`/`ppl`/`niah` (v0.22.3 entrypoint lines 2493–2530):
+/// resolve FILE (first non-flag argument, else the checkpoint), require it,
+/// then — the v0.22.3 addition — run the HARD engine selection on the file
+/// the mode dispatches on (`verify` consults `--base`, O39's
+/// `verify_engine_file`), with `ENGINE_COMPANION_OK=1` so companion files
+/// resolve instead of refusing. `verify` then refuses `--measure` (exit 2,
+/// the measurement is the toolkit's) and prepends `--served
+/// "$HALOGEN_CHECKPOINT"` to the tools arguments. `ppl`/`niah` keep their
+/// Python tail. The tools exec target is the SELECTED family binary.
 fn inspect_verify(mode: &str, argv: &[String], checkpoint: &str) -> i32 {
     text_only_mode(mode);
-    let rest = rest(argv);
-    let (file, extra) = split_file(rest, checkpoint);
+    let argv_rest = rest(argv);
+    let (file, extra) = split_file(argv_rest, checkpoint);
     if !is_file(&file) {
         eprintln!("halogen {mode}: {file} is not there (mount the models volume and name a file inside it, or set HALOGEN_CHECKPOINT)");
         return 1;
     }
-    let Some(tools) = resolve_sibling("halogen-tools", None) else {
+    let target = if mode == "verify" {
+        verify_engine_file(&file, extra, checkpoint)
+    } else {
+        file.clone()
+    };
+    let mut sel = EngineSel::default();
+    if let Err(code) = engine_select(&target, &mut sel, false, true) {
+        return code;
+    }
+    let mut tail: Vec<String> = Vec::new();
+    if mode == "verify" {
+        let padded = format!(" {} ", extra.join(" "));
+        if padded.contains(" --measure ") {
+            eprintln!("halogen verify: --measure runs from the host: `halogen verify {} --measure` (this image checks the file; the measurement is the toolkit's)", base_name(&file));
+            return 2;
+        }
+        tail.push("--served".to_string());
+        tail.push(checkpoint.to_string());
+        tail.extend(extra.iter().cloned());
+    } else {
+        tail.extend(extra.iter().cloned());
+    }
+    let Some(tools) = sel.tools_path(false) else {
         return 127;
     };
     let mut args = vec![mode.to_string(), file];
-    args.extend(extra.iter().cloned());
+    args.extend(tail);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     exec_program(&tools, &args, &[])
 }
 
-/// `ppl`/`niah` (lines 1810–1819): tuning-plan copy, head/ngram checks, the
-/// environment line, tokenizer, then `exec halogen_tools.py`.
+/// `ppl`/`niah` (lines 2493–2530 + the Python tail): as `inspect`, with the
+/// v0.22.3 hard selection on FILE, then the tuning-plan copy, the head/ngram
+/// checks and the environment line, the tokenizer, and `exec
+/// halogen_tools.py <mode> FILE --tokenizer …`.
 fn ppl_niah(mode: &str, argv: &[String], checkpoint: &str) -> i32 {
     text_only_mode(mode);
-    let rest = rest(argv);
-    let (file, extra) = split_file(rest, checkpoint);
+    let argv_rest = rest(argv);
+    let (file, extra) = split_file(argv_rest, checkpoint);
     if !is_file(&file) {
         eprintln!("halogen {mode}: {file} is not there (mount the models volume and name a file inside it, or set HALOGEN_CHECKPOINT)");
         return 1;
     }
-    tuning_plan_copy();
+    let mut sel = EngineSel::default();
+    if let Err(code) = engine_select(&file, &mut sel, false, true) {
+        return code;
+    }
+    tuning_plan_copy(&sel.geom);
     if head4(&file) == Some(*b"GGUF") && need_head(&parent_dir(&file)).is_err() {
         return 1;
     }
-    // check_ngram_table (lines 526–562) is skipped for non-GGUF files: it
-    // parses the .hgn header and is silent whenever the header is
-    // unparseable, which is the only case this host can present.
+    // check_ngram_table (non-GGUF leg) stays skipped: it parses the .hgn
+    // header via the engine's --resident-gib probe and is silent whenever
+    // the probe cannot run, which is the only case this host can present.
     let tuning = env::var("HALOGEN_MATMUL_TUNING_FILE").unwrap_or_else(|_| "none".to_string());
     let overlay = env::var("HALOGEN_CK_OVERLAY")
         .unwrap_or_else(|_| "beside the checkpoint, if any".to_string());
@@ -1883,16 +3155,184 @@ fn rest(argv: &[String]) -> &[String] {
     }
 }
 
+/// bash `${verb:+ $verb}` interpolation for the `head`/`profile` refusals.
+fn verb_suffix(verb: &str) -> String {
+    if verb.is_empty() {
+        String::new()
+    } else {
+        format!(" {verb}")
+    }
+}
+
+/// `head` (v0.22.3 entrypoint lines 2531–2570, O62-adjacent): the head-kit
+/// step router. The verb refusals (exit 2), the missing-checkpoint refusal
+/// (exit 1) and the GGUF refusals are the CLI-observable surface; the
+/// `pick` branch's tail and the `drafter_head` call behind `dump`/`rounds`
+/// stay deferred (module docs). `soft_sel` is the top-level selection whose
+/// engine binary the delta probe rides (bash's global `ENGINE_BIN` at that
+/// point); the hard selections below re-derive their own.
+fn head_mode(argv_rest: &[String], checkpoint: &str, soft_sel: &EngineSel) -> i32 {
+    let verb = argv_rest.first().map(String::as_str).unwrap_or("");
+    let tail: &[String] = match verb {
+        "dump" | "rounds" | "pick" => &argv_rest[1..],
+        _ => {
+            eprintln!("halogen head{}: this step runs in the halogen-studio image (the kit); this image runs only the engine's steps: head dump, head rounds, head pick", verb_suffix(verb));
+            return 2;
+        }
+    };
+    text_only_mode("head");
+    if !is_file(checkpoint) {
+        eprintln!("halogen head: {checkpoint} is not there (mount the models volume and set HALOGEN_CHECKPOINT)");
+        return 1;
+    }
+    if verb == "pick" {
+        env::remove_var("HALOGEN_DOWNLOAD");
+    }
+    // `delta_setup >&2` — routed to stderr for this whole arm.
+    if let Err(code) = delta_setup(checkpoint, soft_sel, true) {
+        return code;
+    }
+    if verb == "pick" {
+        let mut sel = EngineSel::default();
+        // The pick branch selects WITHOUT ENGINE_COMPANION_OK.
+        if let Err(code) = engine_select(checkpoint, &mut sel, false, false) {
+            return code;
+        }
+        env::remove_var("HALOGEN_DOWNLOAD");
+        // `is_gguf || drafter_head >&2` deferred (drafter_head needs a real
+        // checkpoint plus the tools' head-file probe).
+        let overlay = env::var("HALOGEN_CK_OVERLAY").unwrap_or_default();
+        let shown = if overlay.is_empty() || overlay == "none" || overlay == "0" {
+            "none".to_string()
+        } else {
+            overlay
+        };
+        println!("{shown}");
+        return 0;
+    }
+    if head4(checkpoint) == Some(*b"GGUF") {
+        eprintln!("halogen head: {} is a GGUF; the head kit reads an HGN checkpoint: convert it first (`convert IN.gguf OUT.hgn`) and name the .hgn", base_name(checkpoint));
+        return 1;
+    }
+    let mut sel = EngineSel::default();
+    if let Err(code) = engine_select(checkpoint, &mut sel, false, true) {
+        return code;
+    }
+    tuning_plan_copy(&sel.geom);
+    // `check_ngram_table >&2` deferred (engine --resident-gib probe).
+    head_trunk_defaults(checkpoint, &sel.geom);
+    let with_hg_tools = true;
+    let Some(tools) = sel.tools_path(with_hg_tools) else {
+        return 127;
+    };
+    let mut args = if verb == "dump" {
+        vec!["head-dump".to_string(), checkpoint.to_string()]
+    } else {
+        vec![
+            "head-rounds".to_string(),
+            checkpoint.to_string(),
+            "--depth".to_string(),
+            "7".to_string(),
+            "--gen".to_string(),
+            "512".to_string(),
+        ]
+    };
+    args.extend(tail.iter().cloned());
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    exec_program(&tools, &args, &[])
+}
+
+/// `profile` (v0.22.3 entrypoint lines 2571–2597): the profiler step router.
+/// Verb refusals (2), missing-checkpoint (1), GGUF (1), the dense-model
+/// refusal (3 — the geometry is unreachable without a dense27-class file, so
+/// the unit tests carry it) and the `count` verdict line are the
+/// CLI-observable surface; the `route-count` tools exec tail needs a real
+/// checkpoint (deferred shape, structurally ported).
+fn profile_mode(argv_rest: &[String], checkpoint: &str, soft_sel: &EngineSel) -> i32 {
+    let verb = argv_rest.first().map(String::as_str).unwrap_or("");
+    let tail: &[String] = match verb {
+        "count" | "check" => &argv_rest[1..],
+        _ => {
+            eprintln!("halogen profile{}: this image runs only the engine's steps, profile check and profile count; the rest is the kit's (run `halogen profile`)", verb_suffix(verb));
+            return 2;
+        }
+    };
+    text_only_mode("profile");
+    if !is_file(checkpoint) {
+        eprintln!("halogen profile: {checkpoint} is not there (mount the models volume and set HALOGEN_CHECKPOINT)");
+        return 1;
+    }
+    if let Err(code) = delta_setup(checkpoint, soft_sel, true) {
+        return code;
+    }
+    if head4(checkpoint) == Some(*b"GGUF") {
+        eprintln!("halogen profile: {} is a GGUF; profile an HGN checkpoint: convert it first (`convert IN.gguf OUT.hgn`) and name the .hgn", base_name(checkpoint));
+        return 1;
+    }
+    let mut sel = EngineSel::default();
+    if let Err(code) = engine_select(checkpoint, &mut sel, false, true) {
+        return code;
+    }
+    if sel.geom == "dense27" {
+        eprintln!(
+            "halogen profile: {} is a dense model: it has no routed experts to profile",
+            base_name(checkpoint)
+        );
+        return 3;
+    }
+    if verb == "check" {
+        println!(
+            "halogen profile: {}: routed experts to count",
+            base_name(checkpoint)
+        );
+        return 0;
+    }
+    tuning_plan_copy(&sel.geom);
+    // `check_ngram_table >&2` deferred (engine --resident-gib probe).
+    head_trunk_defaults(checkpoint, &sel.geom);
+    let Some(tools) = sel.tools_path(true) else {
+        return 127;
+    };
+    let mut args = vec!["route-count".to_string(), checkpoint.to_string()];
+    args.extend(tail.iter().cloned());
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    exec_program(&tools, &args, &[])
+}
+
+/// `front-door` (v0.22.3 entrypoint line 2529): `exec cat
+/// "${_hg_front_door:-/opt/halogen/bin/halogen}"` — the kit binary's bytes
+/// for inspection. The nix package ships no `opt/halogen/bin`, so on this
+/// host `cat` itself emits the missing-file message: spawning the same
+/// program reproduces the reference's stderr byte-for-byte (the store paths
+/// normalise identically), unlike a hand-rolled diagnostic.
+fn front_door_mode() -> i32 {
+    let target = nonempty_env("_hg_front_door").unwrap_or_else(|| {
+        Path::new(REF_ROOT)
+            .join("opt/halogen/bin/halogen")
+            .display()
+            .to_string()
+    });
+    exec_program(Path::new("cat"), &[target.as_str()], &[])
+}
+
 /// `FILE=""` / `if [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then FILE="$1"; shift; fi`
 /// followed by `[ -n "$FILE" ] || FILE="$HALOGEN_CHECKPOINT"` (lines
-/// 1806–1808): the first non-flag argument is the file; flags stay in the
-/// forwarded tail.
+/// 2498–2501): the first non-flag argument is the file; flags stay in the
+/// forwarded tail. Nuance mirrored from bash: an empty first argument still
+/// SHIFTS (it satisfies `[ "${1#-}" = "$1" ]`) but never satisfies `-n`, so
+/// FILE falls back to the checkpoint and the tail starts after it.
 fn split_file<'a>(rest: &'a [String], checkpoint: &str) -> (String, &'a [String]) {
-    match rest.first() {
-        Some(first) if !first.starts_with('-') => (first.clone(), &rest[1..]),
-        _ if !checkpoint.is_empty() => (checkpoint.to_string(), rest),
-        _ => (String::new(), rest),
+    if let Some(first) = rest.first() {
+        if !first.starts_with('-') {
+            let file = if first.is_empty() {
+                checkpoint.to_string()
+            } else {
+                first.clone()
+            };
+            return (file, &rest[1..]);
+        }
     }
+    (checkpoint.to_string(), rest)
 }
 
 #[cfg(test)]
@@ -1974,6 +3414,7 @@ mod tests {
 
     #[test]
     fn wait_for_engine_times_out_while_the_engine_stays_alive() {
+        let _env = ENV_LOCK.lock().unwrap_or_else(|err| err.into_inner());
         // HALOGEN_ENGINE_WAIT_S=1 with the 2s poll: the first probe runs at
         // t=0 (below the limit), the second at t=2 — the expiry wording and
         // false (entrypoint lines 763–769). Takes ~2s (the poll interval).
@@ -2047,6 +3488,7 @@ mod tests {
     fn agent_guard_modes_update_the_environment_in_order() {
         // One test for all env-mutating branches: Rust runs tests in parallel
         // threads over a shared process environment, so these must not race.
+        let _env = ENV_LOCK.lock().unwrap_or_else(|err| err.into_inner());
         let previous = env::var("HALOGEN_AGENT_GUARD").ok();
         let previous_models = env::var("HALOGEN_NPU_MODELS").ok();
 
@@ -2136,6 +3578,9 @@ mod tests {
 
     #[test]
     fn cache_gib_counts_the_reply_entry_with_the_0_20_5_terms() {
+        // Shares ENV_LOCK with the v0.22.3 geometry test: both mutate the
+        // same nine cache variables and must not interleave.
+        let _env = ENV_LOCK.lock().unwrap_or_else(|err| err.into_inner());
         // Defaults: n = s * (1 + 2*2 + 1 + 1) = 4 * 7 = 28 entries; in-place
         // → 28 * 115 MiB = 3220/1024 GiB = 3.144… → "3.1".
         let previous: Vec<(&str, Option<String>)> = [
@@ -2442,5 +3887,855 @@ mod tests {
             npu_floor_notice(60),
             "halogen npu: the host is under the NPU engine's memory floor (HALOGEN_NPU_HOST_FLOOR_GIB; its line is above): trying again in 60 s, until there is room. Its routes answer 503 until then and the Flash engine serves on"
         );
+    }
+
+    // -- v0.22.3 dispatch additions (O39–O50) --------------------------------
+
+    /// Serialises every test that mutates the process environment or the
+    /// `CONC_AUTO_FLAG` global (Rust runs tests in parallel threads over a
+    /// shared environment — the same discipline as `SOCKET_TEST_LOCK`).
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    /// Saves the named environment variables, applies the requested
+    /// values/removals, and restores everything on drop (panic-safe).
+    struct EnvScope {
+        saved: Vec<(&'static str, Option<String>)>,
+    }
+
+    impl EnvScope {
+        fn apply(values: &[(&'static str, Option<&str>)]) -> Self {
+            let saved: Vec<(&'static str, Option<String>)> = values
+                .iter()
+                .map(|(key, _)| (*key, env::var(key).ok()))
+                .collect();
+            for (key, value) in values {
+                match value {
+                    Some(value) => env::set_var(key, value),
+                    None => env::remove_var(key),
+                }
+            }
+            Self { saved }
+        }
+    }
+
+    impl Drop for EnvScope {
+        fn drop(&mut self) {
+            for (key, value) in self.saved.drain(..) {
+                match value {
+                    Some(value) => env::set_var(key, value),
+                    None => env::remove_var(key),
+                }
+            }
+        }
+    }
+
+    /// A scratch directory under the crate's `.tmp/` (repo convention).
+    fn scratch_dir(tag: &str) -> PathBuf {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(".tmp")
+            .join(format!("{tag}-{}", process::id()));
+        fs::create_dir_all(&root).expect("scratch dir");
+        root
+    }
+
+    /// Writes a minimal `HGN1`-headed file: magic, version 2, and the id in
+    /// the 64-byte NUL-padded window at offset 40 (the layout
+    /// `crates/cc-flash-serve/src/hgn.rs` models; duplicated here as the
+    /// task brief allows for the launcher's minimal sniff consts).
+    fn write_mini_hgn(path: &Path, id: &str) {
+        let mut bytes = vec![0u8; 104];
+        bytes[0..4].copy_from_slice(b"HGN1");
+        bytes[4..8].copy_from_slice(&2u32.to_le_bytes());
+        let clipped = &id.as_bytes()[..id.len().min(64)];
+        bytes[40..40 + clipped.len()].copy_from_slice(clipped);
+        fs::write(path, bytes).expect("write mini hgn");
+    }
+
+    #[test]
+    fn case_glob_matches_the_entrypoints_patterns() {
+        assert!(case_glob("*.gguf", "x.gguf"));
+        assert!(!case_glob("*.gguf", "x.hgn"));
+        assert!(case_glob(
+            "qwen3.8-flash-next-mtp*",
+            "qwen3.8-flash-next-mtp-v2"
+        ));
+        assert!(case_glob("qwen3.8-flash-next*", "qwen3.8-flash-next"));
+        assert!(!case_glob("qwen3.8-flash-next*", "qwen3.8-flash"));
+        // Mid-pattern stars nest.
+        assert!(case_glob(
+            "qwen4-35b-a3b*ngram*",
+            "qwen4-35b-a3b-ht4-ngram-x"
+        ));
+        assert!(!case_glob("qwen4-35b-a3b*ngram*", "qwen4-35b-a3b-ht4"));
+        // Case sensitivity and literal dots.
+        assert!(case_glob("Qwen/Qwen3.8-27B*", "Qwen/Qwen3.8-27B-Instruct"));
+        assert!(!case_glob("Qwen3.8-27B*", "qwen3.8-27b-x"));
+        assert!(!case_glob("qwen3.8-flash-next*", "qwen3x8-flash-next-y"));
+        // Basename fallback patterns.
+        assert!(case_glob("qwen38-27b-*.hgn", "qwen38-27b-ht4.hgn"));
+        assert!(!case_glob("qwen38-27b-*.hgn", "qwen38-27b-ht4.hgr"));
+        assert!(case_glob(
+            "*/qwen38-flash-next-w4b.hgn",
+            "/m/qwen38-flash-next-w4b.hgn"
+        ));
+        // The MTP and download patterns.
+        assert!(case_glob("0*", "0"));
+        assert!(!case_glob("0*", "10x".get(..1).unwrap()));
+        assert!(!case_glob("*27b*", "xo-27B-x"));
+        assert!(case_glob("*27B*", "xo-27B-x"));
+    }
+
+    #[test]
+    fn hgn_model_id_sniffs_and_strips_nuls() {
+        let root = scratch_dir("hgn-sniff");
+        // Junk: no magic.
+        let junk = root.join("junk.bin");
+        fs::write(&junk, b"not a halogen checkpoint at all ........").expect("junk");
+        assert_eq!(hgn_model_id(&junk.display().to_string()), "");
+        // A valid window id.
+        let good = root.join("good.hgn");
+        write_mini_hgn(&good, "qwen4-35b-a3b");
+        assert_eq!(hgn_model_id(&good.display().to_string()), "qwen4-35b-a3b");
+        // `tr -d '\000'` removes EVERY NUL, not just trailing padding.
+        let embedded = root.join("embedded.hgn");
+        let mut bytes = vec![0u8; 104];
+        bytes[0..4].copy_from_slice(b"HGN1");
+        bytes[40..43].copy_from_slice(b"qwe");
+        bytes[46..48].copy_from_slice(b"n4");
+        fs::write(&embedded, bytes).expect("embedded");
+        assert_eq!(hgn_model_id(&embedded.display().to_string()), "qwen4");
+        // Magic present but the window all NUL → the empty id (refusal
+        // surface: the entrypoint treats it as "no HGN1 header").
+        let nulled = root.join("nulled.hgn");
+        let mut bytes = vec![0u8; 104];
+        bytes[0..4].copy_from_slice(b"HGN1");
+        fs::write(&nulled, bytes).expect("nulled");
+        assert_eq!(hgn_model_id(&nulled.display().to_string()), "");
+        // Magic present but the id window lies entirely past the end of a
+        // short file: dd's `skip=40` finds no records, so the id is empty —
+        // and the entrypoint treats an empty id as "no HGN1 header".
+        let short = root.join("short.hgn");
+        fs::write(&short, b"HGN1\x00\x00\x00\x00ab").expect("short");
+        assert_eq!(hgn_model_id(&short.display().to_string()), "");
+        // A window PARTIALLY present (one byte at offset 40): dd delivers the
+        // one readable byte — the port's bounded read must not overshoot.
+        let partial = root.join("partial.hgn");
+        let mut bytes = vec![0u8; 41];
+        bytes[0..4].copy_from_slice(b"HGN1");
+        bytes[40] = b'Z';
+        fs::write(&partial, bytes).expect("partial");
+        assert_eq!(hgn_model_id(&partial.display().to_string()), "Z");
+        // An id LONGER than the 64-byte window: dd's `count=64` truncates.
+        let wide = root.join("wide.hgn");
+        let mut bytes = vec![0u8; 40 + 100];
+        bytes[0..4].copy_from_slice(b"HGN1");
+        let filler = vec![b'x'; 100];
+        bytes[40..140].copy_from_slice(&filler);
+        fs::write(&wide, bytes).expect("wide");
+        assert_eq!(hgn_model_id(&wide.display().to_string()), "x".repeat(64));
+        // Unreadable/missing → "".
+        assert_eq!(
+            hgn_model_id(&root.join("missing.hgn").display().to_string()),
+            ""
+        );
+        fs::remove_dir_all(&root).expect("cleanup");
+    }
+
+    #[test]
+    fn engine_select_decides_the_membership_table() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|err| err.into_inner());
+        let root = scratch_dir("engine-select");
+        let models = root.join("models");
+        fs::create_dir_all(&models).expect("models dir");
+        let path = |name: &str| models.join(name).display().to_string();
+
+        // A synthetic HGN1 carrying each family's id shape.
+        write_mini_hgn(&models.join("flash.hgn"), "qwen3.8-flash-next-v2");
+        write_mini_hgn(&models.join("dense.hgn"), "qwen3.8-27b");
+        write_mini_hgn(&models.join("q4.hgn"), "qwen4-35b-a3b");
+        write_mini_hgn(&models.join("mtp.hgn"), "qwen3.8-flash-next-mtp-1");
+        write_mini_hgn(&models.join("q4ng.hgn"), "qwen4-35b-a3b-ht4-ngram");
+        write_mini_hgn(&models.join("vis27.hgn"), "qwen3.8-27b-vision");
+        write_mini_hgn(&models.join("old27.hgn"), "Qwen3.8-27B");
+        write_mini_hgn(&models.join("alien.hgn"), "llama-3-70b");
+        let junk = root.join("junk.bin");
+        fs::write(&junk, b"xxxxxxxx").expect("junk");
+        let gguf = root.join("trunk.gguf");
+        fs::write(&gguf, b"GGUFxxxx").expect("gguf");
+
+        // Snapshot/restore the four dispatch-side variables per scenario.
+        let scope_with = |engines: &str| {
+            EnvScope::apply(&[
+                ("HALOGEN_IMAGE_ENGINES", Some(engines)),
+                ("HALOGEN_IMAGE_GEOM", None),
+                ("HALOGEN_TOOLS_BIN", None),
+                ("HALOGEN_MODEL_ID", None),
+            ])
+        };
+        // The default membership (the wrapper's export).
+        {
+            let _scope = scope_with("flash_next qwen4a3");
+            let mut sel = EngineSel::default();
+            // GGUF trunk → flash_next, accepted with the export side effects.
+            assert_eq!(
+                engine_select(&gguf.display().to_string(), &mut sel, false, true),
+                Ok(())
+            );
+            assert_eq!(sel.geom, "flash_next");
+            assert_eq!(sel.bin, "flash_serve");
+            assert_eq!(env::var("HALOGEN_IMAGE_GEOM").unwrap(), "flash_next");
+            assert!(env::var("HALOGEN_TOOLS_BIN").is_ok());
+            // qwen4 trunk → the qwen4a3 family + its ngram/MODEL_ID defaults.
+            let mut sel = EngineSel::default();
+            assert_eq!(
+                engine_select(&path("q4.hgn"), &mut sel, false, true),
+                Ok(())
+            );
+            assert_eq!(sel.geom, "qwen4a3");
+            assert_eq!(sel.bin, "flash_serve-qwen4a3");
+            assert_eq!(sel.tools, "halogen-tools-qwen4a3");
+            assert_eq!(sel.ngram_table_name, "qwen4-35b-a3b-ht4-ngram.hgn");
+            assert_eq!(
+                env::var("HALOGEN_MODEL_ID").unwrap(),
+                "halogen-qwen4-35b-a3b"
+            );
+            // An absent file falls back to the basename patterns: a dense27
+            // name is refused by the default membership (exit 1).
+            let mut sel = EngineSel::default();
+            assert_eq!(
+                engine_select(&path("qwen38-27b-x.hgn"), &mut sel, false, true),
+                Err(1)
+            );
+            // …while a qwen4 name is accepted.
+            let mut sel = EngineSel::default();
+            assert_eq!(
+                engine_select(&path("qwen4-35b-a3b-x.hgn"), &mut sel, false, true),
+                Ok(())
+            );
+            assert_eq!(sel.geom, "qwen4a3");
+            // The junk file refuses before any geometry: no HGN1, no GGUF.
+            let mut sel = EngineSel::default();
+            assert_eq!(
+                engine_select(&junk.display().to_string(), &mut sel, false, true),
+                Err(1)
+            );
+            // Companion ids refuse without ENGINE_COMPANION_OK and fold to
+            // their family with it.
+            let mut sel = EngineSel::default();
+            assert_eq!(
+                engine_select(&path("mtp.hgn"), &mut sel, false, false),
+                Err(1)
+            );
+            let mut sel = EngineSel::default();
+            assert_eq!(
+                engine_select(&path("mtp.hgn"), &mut sel, false, true),
+                Ok(())
+            );
+            assert_eq!(sel.geom, "flash_next");
+            let mut sel = EngineSel::default();
+            assert_eq!(
+                engine_select(&path("q4ng.hgn"), &mut sel, false, true),
+                Ok(())
+            );
+            assert_eq!(sel.geom, "qwen4a3");
+            // The 27B vision companion folds to dense27 — which the DEFAULT
+            // membership does not carry, so here it refuses by membership:
+            let mut sel = EngineSel::default();
+            assert_eq!(
+                engine_select(&path("vis27.hgn"), &mut sel, false, true),
+                Err(1)
+            );
+            // …while a widened membership accepts it as dense27 (and defaults
+            // the 27B model id).
+            {
+                let _wide = scope_with("flash_next qwen4a3 dense27");
+                let mut sel = EngineSel::default();
+                assert_eq!(
+                    engine_select(&path("vis27.hgn"), &mut sel, false, true),
+                    Ok(())
+                );
+                assert_eq!(sel.geom, "dense27");
+                assert_eq!(env::var("HALOGEN_MODEL_ID").unwrap(), "halogen-qwen3.8-27b");
+            }
+            // The halogen 0.1.x-format and unknown-id refusals.
+            let mut sel = EngineSel::default();
+            assert_eq!(
+                engine_select(&path("old27.hgn"), &mut sel, false, true),
+                Err(1)
+            );
+            let mut sel = EngineSel::default();
+            assert_eq!(
+                engine_select(&path("alien.hgn"), &mut sel, false, true),
+                Err(1)
+            );
+            // A soft refusal is silent and leaves the defaults standing.
+            let mut sel = EngineSel::default();
+            assert_eq!(
+                engine_select(&junk.display().to_string(), &mut sel, true, true),
+                Ok(())
+            );
+            assert_eq!(sel, EngineSel::default());
+        }
+        // A membership that carries neither family refuses the GGUF trunk.
+        {
+            let _scope = scope_with("qwen4a3");
+            let mut sel = EngineSel::default();
+            assert_eq!(
+                engine_select(&gguf.display().to_string(), &mut sel, false, true),
+                Err(1)
+            );
+        }
+        // The single-engine branch (HALOGEN_IMAGE_ENGINES empty): the
+        // geometry comes from HALOGEN_IMAGE_GEOM, no membership check, and
+        // only qwen4a3 sniffs the file. Unlike the membership branch this
+        // arm never EXPORTS HALOGEN_IMAGE_GEOM: with the variable unset the
+        // default flash_next stands and the env stays clean.
+        {
+            let _scope = EnvScope::apply(&[
+                ("HALOGEN_IMAGE_ENGINES", Some("")),
+                ("HALOGEN_IMAGE_GEOM", None),
+                ("HALOGEN_TOOLS_BIN", None),
+                ("HALOGEN_MODEL_ID", None),
+            ]);
+            let mut sel = EngineSel::default();
+            assert_eq!(
+                engine_select(&gguf.display().to_string(), &mut sel, false, true),
+                Ok(())
+            );
+            assert_eq!(sel.geom, "flash_next");
+            assert!(env::var("HALOGEN_IMAGE_GEOM").is_err());
+            // With GEOM=qwen4a3 the qwen4 machinery engages (ngram name,
+            // model-id default) without touching the GEOM variable.
+            let _preset = EnvScope::apply(&[("HALOGEN_IMAGE_GEOM", Some("qwen4a3"))]);
+            let mut sel = EngineSel::default();
+            assert_eq!(
+                engine_select(&path("q4.hgn"), &mut sel, false, true),
+                Ok(())
+            );
+            assert_eq!(sel.geom, "qwen4a3");
+            assert_eq!(sel.ngram_table_name, "qwen4-35b-a3b-ht4-ngram.hgn");
+            assert_eq!(
+                env::var("HALOGEN_MODEL_ID").unwrap(),
+                "halogen-qwen4-35b-a3b"
+            );
+            assert_eq!(env::var("HALOGEN_IMAGE_GEOM").unwrap(), "qwen4a3");
+            // A GGUF in a qwen4a3-only build is refused by name ("a GGUF").
+            let mut sel = EngineSel::default();
+            assert_eq!(
+                engine_select(&gguf.display().to_string(), &mut sel, false, true),
+                Err(1)
+            );
+            // A dense27 geometry is taken verbatim (no sniff, no membership).
+            let _scope2 = EnvScope::apply(&[("HALOGEN_IMAGE_GEOM", Some("dense27"))]);
+            let mut sel = EngineSel::default();
+            assert_eq!(
+                engine_select(&junk.display().to_string(), &mut sel, false, true),
+                Ok(())
+            );
+            assert_eq!(sel.geom, "dense27");
+        }
+        fs::remove_dir_all(&root).expect("cleanup");
+    }
+
+    #[test]
+    fn verify_engine_file_prefers_base_and_swaps_the_27b_format() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|err| err.into_inner());
+        let root = scratch_dir("verify-engine");
+        let file = root.join("trunk.hgn");
+        write_mini_hgn(&file, "qwen3.8-27b");
+        let file = file.display().to_string();
+        let owned =
+            |items: &[&str]| -> Vec<String> { items.iter().map(|s| s.to_string()).collect() };
+        // `--base` wins over the inspected file.
+        assert_eq!(
+            verify_engine_file(&file, &owned(&["--base", "/m/v2.hgn"]), "/m/ck.hgn"),
+            "/m/v2.hgn"
+        );
+        // No --base and the header declares exactly qwen3.8-27b → the
+        // checkpoint stands in.
+        let _scope = EnvScope::apply(&[("HALOGEN_CHECKPOINT", Some("/m/ck.hgn"))]);
+        assert_eq!(
+            verify_engine_file(&file, &owned(&[]), "/m/ck.hgn"),
+            "/m/ck.hgn"
+        );
+        // No --base and a foreign header → the file itself.
+        let other = root.join("other.hgn");
+        write_mini_hgn(&other, "qwen4-35b-a3b");
+        assert_eq!(
+            verify_engine_file(&other.display().to_string(), &owned(&[]), "/m/ck.hgn"),
+            other.display().to_string()
+        );
+        fs::remove_dir_all(&root).expect("cleanup");
+    }
+
+    #[test]
+    fn split_file_consumes_arguments_like_bash() {
+        let owned =
+            |items: &[&str]| -> Vec<String> { items.iter().map(|s| s.to_string()).collect() };
+        // A non-flag first argument is the file; the rest is the tail.
+        let args = owned(&["a.hgn", "--x", "b"]);
+        let (file, tail) = split_file(&args, "/m/ck.hgn");
+        assert_eq!(file, "a.hgn");
+        assert_eq!(tail, owned(&["--x", "b"]).as_slice());
+        // A flag-leading invocation consumes nothing: FILE falls back to the
+        // checkpoint and every argument stays in the forwarded tail.
+        let args = owned(&["--x", "b"]);
+        let (file, tail) = split_file(&args, "/m/ck.hgn");
+        assert_eq!(file, "/m/ck.hgn");
+        assert_eq!(tail, owned(&["--x", "b"]).as_slice());
+        // The bash nuance (lines 2498–2501): an EMPTY first argument still
+        // shifts — it satisfies `[ "${1#-}" = "$1" ]` — but never `-n`, so
+        // FILE is the checkpoint and the tail starts after the empty string.
+        let args = owned(&["", "--measure"]);
+        let (file, tail) = split_file(&args, "/m/ck.hgn");
+        assert_eq!(file, "/m/ck.hgn");
+        assert_eq!(tail, owned(&["--measure"]).as_slice());
+        // No arguments at all: the checkpoint (possibly empty) and no tail.
+        let (file, tail) = split_file(&[], "");
+        assert_eq!(file, "");
+        assert!(tail.is_empty());
+    }
+
+    #[test]
+    fn ctx_probe_parses_the_reported_regime_and_falls_back() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|err| err.into_inner());
+        let root = scratch_dir("ctx-probe");
+        // A stub "engine" printing the qwen4a3 regime the reference reports.
+        let engine = root.join("fake-engine.sh");
+        fs::write(
+            &engine,
+            "#!/bin/sh\nif [ \"$1\" = --boom ]; then exit 3; fi\necho \"ctx 1048576 1048576 1048576 0 4\"\n",
+        )
+        .expect("script");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&engine, fs::Permissions::from_mode(0o755)).expect("chmod");
+        }
+        let engine = engine.display().to_string();
+        let info = CtxInfo::probe(Some(Path::new(&engine)));
+        assert_eq!(
+            info,
+            CtxInfo {
+                native: 1048576,
+                served: 1048576,
+                cap: 1048576,
+                yarn_cfg: "0".to_string(),
+                yarn_opt: "4".to_string(),
+            }
+        );
+        // A failing probe and a missing binary both leave the defaults.
+        assert_eq!(CtxInfo::probe(None), CtxInfo::default());
+        let boom = root.join("boom.sh");
+        fs::write(&boom, "#!/bin/sh\nexit 3\n").expect("boom");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&boom, fs::Permissions::from_mode(0o755)).expect("chmod");
+        }
+        assert_eq!(
+            CtxInfo::probe(Some(Path::new(&boom.display().to_string()))),
+            CtxInfo::default()
+        );
+        fs::remove_dir_all(&root).expect("cleanup");
+    }
+
+    #[test]
+    fn derive_gate_branches_follow_the_probed_regime() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|err| err.into_inner());
+        let ctx_keys = [
+            "HALOGEN_CTX",
+            "HALOGEN_MAX_TOK",
+            "HALOGEN_ROPE_YARN",
+            "HALOGEN_PROMPT_CACHE",
+            "HALOGEN_CACHE_INPLACE",
+            "HALOGEN_CACHE_FILE",
+            "HALOGEN_KV_POOL_POSITIONS",
+        ];
+        let scenario = |info: &CtxInfo, ctx: Option<&str>| {
+            let values: Vec<(&'static str, Option<&str>)> = ctx_keys
+                .iter()
+                .map(|key| (*key, None))
+                .chain([("HALOGEN_CTX", ctx)])
+                .collect();
+            let _scope = EnvScope::apply(&values);
+            Engine::derive(info).map(|engine| engine.ctx_raw)
+        };
+        // The default regime (what the host's engines report): 524288 needs
+        // YaRN, 262144 passes.
+        let default = CtxInfo::default();
+        assert!(scenario(&default, Some("524288")).is_err());
+        assert_eq!(scenario(&default, Some("262144")).unwrap(), "262144");
+        // The unset default follows min(262144, served).
+        let qwen4 = CtxInfo {
+            native: 1048576,
+            served: 1048576,
+            cap: 1048576,
+            yarn_cfg: "0".to_string(),
+            yarn_opt: "4".to_string(),
+        };
+        assert_eq!(scenario(&qwen4, None).unwrap(), "262144");
+        // served-cap regime: past the served cap refuses, at it passes.
+        assert!(scenario(&qwen4, Some("2097152")).is_err());
+        assert!(scenario(&qwen4, Some("1048576")).is_ok());
+        // A config's own YaRN reshapes the gate. Each scenario clears the
+        // full key set so a prior scope's HALOGEN_ROPE_YARN cannot leak in.
+        let mut cfg = qwen4.clone();
+        cfg.yarn_cfg = "4".to_string();
+        let cfg_scenario = |ctx: &str, yarn: Option<&str>| {
+            let mut values: Vec<(&'static str, Option<&str>)> =
+                ctx_keys.iter().map(|key| (*key, None)).collect();
+            values.push(("HALOGEN_CTX", Some(ctx)));
+            values.push(("HALOGEN_ROPE_YARN", yarn));
+            let _scope = EnvScope::apply(&values);
+            Engine::derive(&cfg).is_ok()
+        };
+        assert!(!cfg_scenario("262144", Some("2"))); // factor != config's
+        assert!(!cfg_scenario("2097152", Some("4"))); // past served under its own YaRN
+        assert!(cfg_scenario("262144", None)); // within served: accepted
+    }
+
+    #[test]
+    fn derive_survives_degenerate_probe_output_and_non_numeric_max_tok() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|err| err.into_inner());
+        // A probe reporting native 0 must not panic in the ladder's
+        // `$((CAP / NATIVE))` analogue (bash would die on the division by
+        // zero; the port refuses with the bare-cap factors instead).
+        let degenerate = CtxInfo {
+            native: 0,
+            served: 262144,
+            cap: 1048576,
+            yarn_cfg: "0".to_string(),
+            yarn_opt: "4".to_string(),
+        };
+        let _scope = EnvScope::apply(&[
+            ("HALOGEN_CTX", Some("524288")),
+            ("HALOGEN_ROPE_YARN", None),
+            ("HALOGEN_MAX_TOK", None),
+        ]);
+        assert!(Engine::derive(&degenerate).is_err());
+        // A non-numeric HALOGEN_MAX_TOK: bash's `[ -gt ]` errors evaluate
+        // false, so neither the cap note nor the ctx clamp fires and the RAW
+        // value is forwarded (no silent 16384 rewrite).
+        let _scope = EnvScope::apply(&[
+            ("HALOGEN_CTX", Some("524288")),
+            ("HALOGEN_ROPE_YARN", Some("2")),
+            ("HALOGEN_MAX_TOK", Some("huge")),
+        ]);
+        let engine = Engine::derive(&CtxInfo::default()).expect("gate passes with YaRN set");
+        assert_eq!(engine.max_tok, "huge");
+        // An EMPTY HALOGEN_MAX_TOK takes the `:-` default like every other
+        // wrapper-backed variable (bash `${HALOGEN_MAX_TOK:-32768}`). The
+        // ctx/YaRN keys are cleared so no cap branch interferes.
+        let _scope = EnvScope::apply(&[
+            ("HALOGEN_MAX_TOK", Some("")),
+            ("HALOGEN_CTX", None),
+            ("HALOGEN_ROPE_YARN", None),
+        ]);
+        let engine = Engine::derive(&CtxInfo::default()).expect("gate passes");
+        assert_eq!(engine.max_tok, "32768");
+    }
+
+    #[test]
+    fn conc_mode_gate_wordings_and_codes() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|err| err.into_inner());
+        let conc_keys = [
+            "HALOGEN_CONC_MODE",
+            "HALOGEN_HT_TG_DEC",
+            "HALOGEN_TICK_TG",
+            "HALOGEN_MTP",
+            "HALOGEN_IMAGE_GEOM",
+        ];
+        let run = |setting: Option<&str>, extra: &[(&'static str, Option<&str>)], ckpt: &str| {
+            let mut values: Vec<(&'static str, Option<&str>)> =
+                conc_keys.iter().map(|k| (*k, None)).collect();
+            values.push(("HALOGEN_CONC_MODE", setting));
+            values.extend_from_slice(extra);
+            let _scope = EnvScope::apply(&values);
+            conc_mode_check(ckpt).map(|()| env::var("HALOGEN_CONC_MODE").unwrap_or_default())
+        };
+        // A bad setting: exit 1, nothing exported.
+        assert_eq!(run(Some("bogus"), &[], "/m/x.hgn"), Err(1));
+        // The combination refusals: exit 2.
+        assert_eq!(
+            run(Some("1"), &[("HALOGEN_HT_TG_DEC", Some("2"))], "/m/x.hgn"),
+            Err(2)
+        );
+        assert_eq!(
+            run(Some("1"), &[("HALOGEN_TICK_TG", Some("0"))], "/m/x.hgn"),
+            Err(2)
+        );
+        assert_eq!(
+            run(Some("1"), &[("HALOGEN_MTP", Some("0"))], "/m/x.hgn"),
+            Err(2)
+        );
+        // A GGUF checkpoint under an explicit 1: the file refusal, exit 2.
+        assert_eq!(run(Some("1"), &[], "/m/x.gguf"), Err(2));
+        assert_eq!(run(Some("1"), &[], "/m/qwen38-flash-next-w4b.hgn"), Err(2));
+        // Explicit 0 passes through untouched.
+        assert_eq!(run(Some("0"), &[], "/m/x.gguf"), Ok("0".to_string()));
+        // Unset auto-decides: the clean flash shape turns the mode ON (1).
+        assert_eq!(
+            run(None, &[], "/m/qwen38-flash-next-v2.hgn"),
+            Ok("1".to_string())
+        );
+        // …and each reason turns it off with the exported 0.
+        assert_eq!(
+            run(None, &[("HALOGEN_MTP", Some("0x"))], "/m/x.hgn"),
+            Ok("0".to_string())
+        );
+        assert_eq!(run(None, &[], "/m/x.gguf"), Ok("0".to_string()));
+        assert_eq!(
+            run(None, &[("HALOGEN_IMAGE_GEOM", Some("dense27"))], "/m/x.hgn"),
+            Ok("0".to_string())
+        );
+        // The decision function itself (pure, no export) — under a scope
+        // clearing the drafting overrides so ambient values cannot leak in.
+        let _scope = EnvScope::apply(&[
+            ("HALOGEN_HT_TG_DEC", None),
+            ("HALOGEN_TICK_TG", None),
+            ("HALOGEN_MTP", None),
+        ]);
+        assert_eq!(
+            conc_auto_decision("/m/x.gguf", "flash_next"),
+            (
+                "x.gguf is not in this server's current format".to_string(),
+                "0"
+            )
+        );
+        assert_eq!(
+            conc_auto_decision("/m/x.hgn", "dense27"),
+            (
+                "the mode has not been measured on this model (the dense27 engine)".to_string(),
+                "0"
+            )
+        );
+        assert_eq!(
+            conc_auto_decision("/m/x.hgn", "qwen4a3"),
+            (String::new(), "1")
+        );
+    }
+
+    #[test]
+    fn default_checkpoint_follows_the_extended_chain() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|err| err.into_inner());
+        let root = scratch_dir("default-ckpt");
+        let dir = root.display().to_string();
+        let touch = |name: &str| {
+            fs::write(root.join(name), b"x").expect("touch");
+        };
+        let pick = |download: Option<&str>| {
+            let _scope = EnvScope::apply(&[("HALOGEN_DOWNLOAD", download)]);
+            default_checkpoint(&dir)
+        };
+        // Empty volume → v2.
+        assert_eq!(pick(None), format!("{dir}/qwen38-flash-next-v2.hgn"));
+        // The legacy w4b beats the newer candidates.
+        touch("qwen38-flash-next-w4b.hgn");
+        assert_eq!(pick(None), format!("{dir}/qwen38-flash-next-w4b.hgn"));
+        fs::remove_file(root.join("qwen38-flash-next-w4b.hgn")).expect("rm");
+        // ht43 next.
+        touch("qwen38-flash-next-ht43.hgn");
+        assert_eq!(pick(None), format!("{dir}/qwen38-flash-next-ht43.hgn"));
+        fs::remove_file(root.join("qwen38-flash-next-ht43.hgn")).expect("rm");
+        // The 27B file, then its DOWNLOAD pattern.
+        touch("qwen38-27b-ht4.hgn");
+        assert_eq!(pick(None), format!("{dir}/qwen38-27b-ht4.hgn"));
+        fs::remove_file(root.join("qwen38-27b-ht4.hgn")).expect("rm");
+        assert_eq!(
+            pick(Some("peonist-ai/halogen-qwen3.8-27b-ht4")),
+            format!("{dir}/qwen38-27b-ht4.hgn")
+        );
+        // The qwen4 file, then its DOWNLOAD pattern (qwen4 patterns lose to
+        // the 27B ones above: the chain order is w4b, ht43, 27b, qwen4).
+        fs::remove_file(root.join("qwen38-27b-ht4.hgn")).ok();
+        touch("qwen4-35b-a3b-ht4.hgn");
+        assert_eq!(pick(None), format!("{dir}/qwen4-35b-a3b-ht4.hgn"));
+        fs::remove_file(root.join("qwen4-35b-a3b-ht4.hgn")).expect("rm");
+        assert_eq!(
+            pick(Some("peonist-ai/halogen-qwen4-35b-a3b-ht4")),
+            format!("{dir}/qwen4-35b-a3b-ht4.hgn")
+        );
+        // v2 wins over everything when present.
+        touch("qwen38-flash-next-v2.hgn");
+        touch("qwen38-27b-ht4.hgn");
+        assert_eq!(
+            pick(Some("anything27b")),
+            format!("{dir}/qwen38-flash-next-v2.hgn")
+        );
+        fs::remove_dir_all(&root).expect("cleanup");
+    }
+
+    #[test]
+    fn kv_rates_are_per_geometry_with_the_kv8_halving() {
+        assert_eq!(
+            kv_rates("dense27", false),
+            KvRates {
+                pp: 74816,
+                rows: 69632,
+                slot_bytes: 160781653
+            }
+        );
+        assert_eq!(
+            kv_rates("dense27", true),
+            KvRates {
+                pp: 41360,
+                rows: 36176,
+                slot_bytes: 160781653
+            }
+        );
+        assert_eq!(
+            kv_rates("qwen4a3", false),
+            KvRates {
+                pp: 25280,
+                rows: 22528,
+                slot_bytes: 67108864
+            }
+        );
+        assert_eq!(
+            kv_rates("qwen4a3", true),
+            KvRates {
+                pp: 14456,
+                rows: 11704,
+                slot_bytes: 67108864
+            }
+        );
+        assert_eq!(
+            kv_rates("flash_next", false),
+            KvRates {
+                pp: 29500,
+                rows: 26624,
+                slot_bytes: 120586240
+            }
+        );
+        assert_eq!(
+            kv_rates("flash_next", true),
+            KvRates {
+                pp: 16712,
+                rows: 13832,
+                slot_bytes: 120586240
+            }
+        );
+        // The unknown geometry falls to the flash table (bash's else arm).
+        assert_eq!(kv_rates("weird", false), kv_rates("flash_next", false));
+    }
+
+    #[test]
+    fn cache_gib_tracks_the_selected_geometry() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|err| err.into_inner());
+        let keys = [
+            "HALOGEN_PROMPT_CACHE",
+            "HALOGEN_CACHE_INPLACE",
+            "HALOGEN_CACHE_FILE",
+            "HALOGEN_CACHE_ENTRIES",
+            "HALOGEN_CACHE_BRANCHES",
+            "HALOGEN_CACHE_SNAP3",
+            "HALOGEN_CACHE_FULL",
+            "HALOGEN_CACHE_REPLY",
+            "HALOGEN_KV8",
+        ];
+        let _scope = EnvScope::apply(&keys.iter().map(|k| (*k, None)).collect::<Vec<_>>());
+        // flash_next reproduces the 0.20.5 figure: 28 entries × 115 MiB.
+        assert_eq!(cache_gib_for("flash_next", "4", "262144"), "3.1");
+        // qwen4a3: 28 × 64 MiB = 1.75 GiB.
+        assert_eq!(cache_gib_for("qwen4a3", "4", "262144"), "1.8");
+        // dense27: 28 × 160781653 B ≈ 4.19 GiB.
+        assert_eq!(cache_gib_for("dense27", "4", "262144"), "4.2");
+        // The non-inplace leg uses the geometry's row count: ctx × rows / GiB
+        // (262144 × 22528 / 2³⁰ = 5.5 exactly for qwen4a3).
+        let _scope2 = EnvScope::apply(&[("HALOGEN_CACHE_INPLACE", Some("0"))]);
+        assert_eq!(cache_gib_for("qwen4a3", "4", "262144"), "5.5");
+    }
+
+    #[test]
+    fn tuning_plan_copy_unsets_when_the_qwen4a3_plan_is_absent() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|err| err.into_inner());
+        let baked = format!("{REF_ROOT}/opt/halogen/flash-tune.plan");
+        // The environment pointing elsewhere is a no-op.
+        let _scope = EnvScope::apply(&[("HALOGEN_MATMUL_TUNING_FILE", Some("/some/other.plan"))]);
+        tuning_plan_copy("qwen4a3");
+        assert_eq!(
+            env::var("HALOGEN_MATMUL_TUNING_FILE").unwrap(),
+            "/some/other.plan"
+        );
+        // The baked value under a qwen4a3 selection: the package ships no
+        // qwen4a3-tune.plan, so the variable is unset outright (O46).
+        let _scope = EnvScope::apply(&[("HALOGEN_MATMUL_TUNING_FILE", Some(&baked))]);
+        tuning_plan_copy("qwen4a3");
+        assert!(env::var("HALOGEN_MATMUL_TUNING_FILE").is_err());
+    }
+
+    #[test]
+    fn tokenizer_family_cross_check_refuses_the_mismatches() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|err| err.into_inner());
+        let root = scratch_dir("tokenizer-family");
+        let tok = root.join("tokenizer");
+        fs::create_dir_all(&tok).expect("tok dir");
+        fs::write(tok.join("tokenizer.json"), "{}").expect("tok json");
+        let ckpt = root.join("ck.hgn");
+        fs::write(&ckpt, b"x").expect("ckpt");
+        let check = |template: Option<&str>, geom: &str| {
+            if let Some(template) = template {
+                fs::write(tok.join("chat_template.jinja"), template).expect("template");
+            } else {
+                fs::remove_file(tok.join("chat_template.jinja")).ok();
+            }
+            let _scope = EnvScope::apply(&[
+                (
+                    "HALOGEN_TOKENIZER",
+                    Some(tok.display().to_string().as_str()),
+                ),
+                ("HALOGEN_CHAT_TEMPLATE", None),
+                ("HALOGEN_IMAGE_GEOM", Some(geom)),
+            ]);
+            need_tokenizer(&ckpt.display().to_string()).is_ok()
+        };
+        // Qwen4 template + qwen4a3 geometry: the NOTE leg (no gen config)
+        // passes with the note on stdout.
+        assert!(check(Some("{{ <|im_start|>tool }}"), "qwen4a3"));
+        // Qwen3 template + qwen4a3 geometry: refused.
+        assert!(!check(Some("<tool_response>"), "qwen4a3"));
+        // Qwen4 template + any other geometry: refused.
+        assert!(!check(Some("{{ <|im_start|>tool }}"), "flash_next"));
+        // Qwen3 (or no marker) template + flash_next: fine.
+        assert!(check(Some("<tool_response>"), "flash_next"));
+        assert!(check(None, "qwen4a3"));
+        // An explicit HALOGEN_CHAT_TEMPLATE disables the check.
+        let _scope = EnvScope::apply(&[
+            (
+                "HALOGEN_TOKENIZER",
+                Some(tok.display().to_string().as_str()),
+            ),
+            ("HALOGEN_CHAT_TEMPLATE", Some("manual")),
+            ("HALOGEN_IMAGE_GEOM", Some("flash_next")),
+        ]);
+        fs::write(tok.join("chat_template.jinja"), "{{ <|im_start|>tool }}").expect("template");
+        assert!(need_tokenizer(&ckpt.display().to_string()).is_ok());
+        fs::remove_dir_all(&root).expect("cleanup");
+    }
+
+    #[test]
+    fn the_0_22_3_constants_match_the_installed_artifacts() {
+        // The usage line, verbatim from the installed entrypoint (line 2598).
+        assert_eq!(
+            GENERAL_USAGE,
+            "usage: entrypoint.sh [all|engine|api|halogen COMMAND ...|bench|sweep|convert IN.gguf OUT.hgn|inspect|verify|ppl|niah [FILE] ...|head SUBCOMMAND ...|profile count ...|front-door]"
+        );
+        assert_eq!(IMAGE_VERSION, "0.22.3");
+        // The retirements and the convert usage are unchanged from 0.20.5.
+        assert!(NPU_RETIRED.starts_with("halogen: there is no npu mode any more:"));
+        assert!(CONVERT_USAGE.starts_with("usage: entrypoint.sh convert IN.gguf OUT.hgn\n"));
+        // The only v0.22.3 FE_ONLY addition.
+        assert!(FE_ONLY_FLAGS.contains(&"HALOGEN_RECORD_IDS"));
+        // The wrapper's new engine-membership default.
+        assert!(WRAPPER_DEFAULTS
+            .iter()
+            .any(|(key, value)| *key == "HALOGEN_IMAGE_ENGINES" && *value == "flash_next qwen4a3"));
+        // The kit binary the front door execs is indeed absent from the
+        // vendored package (the deferral's premise).
+        assert!(!Path::new(REF_ROOT).join("opt/halogen/bin/halogen").exists());
+        // The verb interpolations.
+        assert_eq!(verb_suffix(""), "");
+        assert_eq!(verb_suffix("dump"), " dump");
     }
 }
