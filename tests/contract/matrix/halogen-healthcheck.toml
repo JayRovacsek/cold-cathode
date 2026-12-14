@@ -1,23 +1,32 @@
 # Contract matrix for `halogen-healthcheck` (crates/cc-halogen-healthcheck).
 #
-# Cases derived from docs/analysis/specs/halogen-healthcheck.md (frozen
-# contract). Ground truth captured on this host 2026-11-03 (spec
-# §Ground truth): TCP 127.0.0.1:8730 open and answering PONG, 127.0.0.1:8731
-# closed, python3 absent from PATH. The harness runs every case against both
-# the reference script and the Rust subject with identical args and env.
+# Cases derive from docs/analysis/specs/halogen-healthcheck.md (frozen
+# contract, baseline v0.22.3, re-based 2026-12-14 — the v0.22.3 script
+# replaces the python3-era api probe with a pure-bash /dev/tcp probe, so the
+# retired "127 when python3 absent" rows are gone: api cases now assert
+# silent 1/0 probe outcomes, §Baseline change + §Exit codes in the spec).
+# Ground truth captured on this host 2026-12-14 (spec §Ground truth): TCP
+# 127.0.0.1:8730 open and answering PONG, 127.0.0.1:8731 closed, python3
+# absent from PATH. The harness is DIFFERENTIAL: every case runs the
+# reference script and the Rust subject with identical args and env and
+# compares exit/stdout/stderr — the expectations below are spec citations,
+# not pinned values; host-port state flows to both sides alike. Canonical
+# gating runs prepend the v0.22.3 bin dir to PATH (ref = 0.22.3); an ambient
+# no-override run in the nix dev shell resolves the ref to v0.20.5, whose
+# retired 127 api rows legitimately diverge — recorded in spec §Ground truth.
 
 # --- auto (default mode) --------------------------------------------------
 
 [[case]]
 name = "auto-no-args"
 mode = "auto"
-spec = "§Entry points and modes — `auto` (default); §Ground truth row 1 (probe 8731 closed → engine → PONG)"
+spec = "§Entry points and modes — `auto` (default); §Ground truth 2026-12-14 (probe 8731 closed → engine → PONG → exit 0)"
 args = []
 
 [[case]]
 name = "auto-explicit"
 mode = "auto"
-spec = "§Entry points and modes — `auto`"
+spec = "§Entry points and modes — `auto`; §Ground truth 2026-12-14 row `halogen-healthcheck auto`"
 args = ["auto"]
 
 [[case]]
@@ -27,11 +36,13 @@ spec = "§Entry points and modes — `${1:-auto}` empty-arg defaulting"
 args = [""]
 
 # --- engine ---------------------------------------------------------------
+# (engine_ok is byte-identical between v0.20.5 and v0.22.3 — spec
+# §Baseline change: the re-base touches only the api_ok hunk.)
 
 [[case]]
 name = "engine-open-port"
 mode = "engine"
-spec = "§engine mode — PONG from 127.0.0.1:8730; §Ground truth row 2"
+spec = "§engine mode — PONG from 127.0.0.1:8730 (live at capture); §Ground truth 2026-12-14 rows `engine`"
 args = ["engine"]
 
 [[case]]
@@ -44,7 +55,7 @@ env = { HALOGEN_PORT = "1" }
 [[case]]
 name = "engine-wait-override"
 mode = "engine"
-spec = "§Environment variables — HALOGEN_ENGINE_PING_S as the PONG read timeout"
+spec = "§Environment variables — HALOGEN_ENGINE_PING_S as the PONG read timeout; §Ground truth 2026-12-14"
 args = ["engine"]
 env = { HALOGEN_PORT = "8730", HALOGEN_ENGINE_PING_S = "5" }
 
@@ -56,17 +67,22 @@ args = ["engine"]
 env = { HALOGEN_PORT = "8730", HALOGEN_ENGINE_PING_S = "abc" }
 
 # --- api ------------------------------------------------------------------
+# Re-derived for v0.22.3: pure-bash /dev/tcp probe; silent 1 on probe
+# failure, silent 0 on a 2xx status line. The former 127 expectations
+# (python3 lookup) are RETIRED — spec §Baseline change consequences 1 and 3,
+# §Exit codes (retired 127), §Ground truth 2026-12-14 (api rows + synthetic
+# responder wire capture).
 
 [[case]]
 name = "api-default-port"
 mode = "api"
-spec = "§api mode; §Exit codes — 127 when python3 is absent from PATH; §Ground truth row 3"
+spec = "§api mode — stage-1 connect to closed 8731 → exit 1, silent; §Exit codes — 127 retired in v0.22.3; §Ground truth 2026-12-14 row `halogen-healthcheck api`"
 args = ["api"]
 
 [[case]]
 name = "api-closed-port"
 mode = "api"
-spec = "§api mode — the python3 lookup precedes the request (127 on this host, 1 where python3 exists)"
+spec = "§api mode — `exec 3<>` connect failure precedes any request/read → exit 1 (no python3 lookup exists to yield 127); §Ground truth 2026-12-14 row `HALOGEN_API_PORT=1`"
 args = ["api"]
 env = { HALOGEN_API_PORT = "1" }
 
