@@ -28,7 +28,7 @@
           pkgs.cargo
           pkgs.cargo-nextest
           pkgs.clippy
-          pkgs.nixfmt-rfc-style
+          pkgs.nixfmt
           pkgs.rustc
           pkgs.rustfmt
           self.packages.x86_64-linux.halogen-flash-server

@@ -19,7 +19,8 @@ requirement R6) and records the current status across the workspace.
 
 ## Current status
 
-*(updated 2026-12-13 — supersedes the earlier "zero unsafe" status, which went
+*(updated 2026-12-13; table recounts against the v0.22.3 sources dated
+2026-12-29 — supersedes the earlier "zero unsafe" status, which went
 stale when the HIP backend and XRT integration landed; see the `full-plan.md`
 decision-log entry for that date.)*
 
@@ -29,12 +30,12 @@ decision-log entry for that date.)*
 | `cc-flash-serve` | `hip.rs` | 7 | dlopen/dlsym loader for `libamdhip64.so.7`: the `bind!` macro (dlsym, dlclose-on-failure, transmute to the declared `extern "C"` fn types), `open_library`, `dmalloc`'s `hipMalloc`, and `error_string`'s `hipGetErrorString` + `CStr::from_ptr` | `hip.rs` tests: import-catalogue surface checks, ABI/signature guards, CPU-fallback behaviour |
 | `cc-flash-serve` | `fatbin.rs` | 2 (+2 `unsafe impl Send/Sync`) | `hipModuleLoadData` / `hipModuleGetFunction` calls loading the reference's `.hip_fatbin` code objects; the `KernelRegistry` trait impls carry their own `// SAFETY:` notes (immutable handles, mutex-guarded cache) | fatbin inventory + parse tests |
 | `cc-flash-serve` | `hgn.rs` | 1 | read-only `memmap2` mapping of the checkpoint file | pack/load round-trip and layout tests |
-| `cc-halogen-npu` | `xrt/ffi.rs` | 3 | dlopen/dlsym loader for `libxrt_coreutil.so.2` (`bind!` macro + `open`) | symbol-catalogue tests against the committed import evidence |
-| `cc-halogen-npu` | `xrt/session.rs` | 20 | calls into the dlsym-bound XRT C++ ABI (device/elf/context/kernel/run/bo lifecycle) over `alloc_slot` handles | stub-backed lifecycle tests (`session.rs` tests module) |
+| `cc-halogen-npu` | `xrt/ffi.rs` | 4 | dlopen/dlsym loader for `libxrt_coreutil.so.2` (`bind!` macro + `open`) | symbol-catalogue tests against the committed import evidence |
+| `cc-halogen-npu` | `xrt/session.rs` | 27 | calls into the dlsym-bound XRT C++ ABI (device/elf/context/kernel/run/bo lifecycle) over `alloc_slot` handles | stub-backed lifecycle tests (`session.rs` tests module) |
 | `cc-halogen-tools` | — | 0 | pure std checkpoint tooling | — |
 | `cc-halogen-healthcheck` | — | 0 | transcribed shell-script contract | — |
 
-**33 `unsafe` blocks across two crates**, all in dedicated FFI/loader modules
+**43 `// SAFETY:`-annotated unsafe items across two crates**, all in dedicated FFI/loader modules
 behind safe APIs — never inline in business logic (rule 2). Every block
 carries a `// SAFETY:` comment stating its invariant (rule 3, remediated
 2026-12-13). The `#![warn(unsafe_op_in_unsafe_fn)]` attribute is set

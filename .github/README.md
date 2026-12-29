@@ -14,9 +14,10 @@
 **cold-cathode** is a Rust reimplementation of the `halogen-flash-server`
 binary blobs published by
 [peonist-ai/halogen-flash-server](https://github.com/peonist-ai/halogen-flash-server)
-(v0.20.5). The three vendored ELF binaries (`flash_serve`, `halogen-tools`,
-`halogen-npu`), the `halogen-healthcheck` shell script and the
-`halogen-flash-server` launcher were reverse-engineered with
+(v0.22.3; the private-source `qwen4a3` engine family ships alongside as
+vendored data, consumed rather than reimplemented). The ported surfaces —
+`flash_serve`, `halogen-tools`, `halogen-npu`, the `halogen-healthcheck`
+shell script and the `halogen-flash-server` launcher — were reverse-engineered with
 [REA](https://github.com/morluto/rea) and rebuilt
 in Rust, validated by differential testing against the original binaries: for
 every way you can invoke a halogen binary, invoking the cold-cathode equivalent
@@ -41,13 +42,13 @@ rebuild from a shipped binary.
 
 | Item | Detail |
 |---|---|
-| Upstream source | [`github.com/peonist-ai/halogen-flash-server`](https://github.com/peonist-ai/halogen-flash-server) v0.20.5 |
+| Upstream source | [`github.com/peonist-ai/halogen-flash-server`](https://github.com/peonist-ai/halogen-flash-server) v0.22.3 |
 | Upstream licence | Peonist EULA (`lib.licenses.unfreeRedistributable`) |
 | cold-cathode licence | GPL-3.0 (see [`LICENSE`](../LICENSE)) |
 | Rust code | Original work, derived from reverse-engineered contracts — not derived from upstream source code |
-| Reference derivation | `packages/halogen-flash-server/default.nix`, reconstructed from the upstream Nix derivation; `nix build .#halogen-flash-server` reproduces the v0.20.5 package |
-| OCI image digest | `sha256:3041272385d1ac88e5b842be3dbf4b99472bb079f22430c1ea3b3e0dbd1e1568` |
-| Vendoring note | The 0.20.x image bundles XRT under `/opt/xilinx/xrt` (with `npu/xrt.sha256` pins); this package does not vendor it, so NPU mode relies on the host providing XRT on the loader path |
+| Reference derivation | `packages/halogen-flash-server/default.nix`, reconstructed from the upstream Nix derivation; `nix build .#halogen-flash-server` reproduces the v0.22.3 package |
+| OCI image digest | `sha256:ef5f63e9622be3e2a2c710173af2d6915ee7d8e6a466f5ded8e73fbaffcb430f` |
+| Vendoring note | The 0.22.x image references XRT (`npu/xrt.sha256` pins); this package does not vendor it yet — vendoring is an active work-stream — so NPU mode relies on the host providing XRT on the loader path, or on the contract-test stub |
 
 The Rust sources are original implementations written against contracts
 (specs) derived from REA evidence — strings, symbols, decompiled control flow
@@ -63,7 +64,7 @@ input). It offers two packages:
 
 ```console
 $ nix build .#cold-cathode          # the Rust reimplementation
-$ nix build .#halogen-flash-server  # the upstream v0.20.5 package (reference)
+$ nix build .#halogen-flash-server  # the upstream v0.22.3 package (reference)
 ```
 
 Run the reimplementation:
@@ -74,12 +75,17 @@ $ result/bin/cold-cathode
 
 (or `nix run .#cold-cathode`). For a development shell with the full Rust
 toolchain — `cargo`, `rustc`, `clippy`, `rustfmt`, `cargo-nextest`,
-`nixfmt-rfc-style` — plus the halogen reference package on `PATH` (needed by
-the differential test harness):
+`nixfmt` — plus the halogen reference package on `PATH` (needed by the
+differential test harness):
 
 ```console
 $ nix develop
 ```
+
+For environment hygiene — direnv re-approval after an allow-store wipe, the
+`.gcroot/` policy for reference outputs, PATH discipline (prepend, never
+append) and the stale-bin rebuild-before-matrix rule — see
+[`docs/dev-environment.md`](../docs/dev-environment.md).
 
 The Rust binaries keep the upstream names (`flash_serve`, `halogen-tools`,
 `halogen-npu`, `halogen-healthcheck`) so the launcher's dispatch logic ports
@@ -119,23 +125,29 @@ each package stands alone.
    (`docs/analysis/objectives-v0.20.5.md`), and ported in parallel per crate —
    launcher, engine and NPU — each stream reviewed before landing. The v0.20.5
    Python front-end and data-asset features (objectives O9–O31) needed no Rust
-   work: the bump delivered them directly under the reuse-as-data rule.
+   work: the bump delivered them directly under the reuse-as-data rule. The
+   same workflow ran again for v0.20.5 → v0.22.3 (phase 8: objectives O39–O67,
+   evidence `version-diff-0.20.5-0.22.3/`, four parallel per-crate lanes behind
+   review gates, certified green at 350/350 differential tests), and is
+   underway for the current latest tag v0.26.0 (objectives O68–O86, tag-commit
+   anchored per the round-2 rule).
 
 ## Unsafe Rust
 
 The full policy lives in [`docs/unsafe-policy.md`](../docs/unsafe-policy.md).
-Summary (updated 2026-12-13 — the HIP backend and XRT integration introduced
-the workspace's first `unsafe`, in dedicated FFI modules only):
+Summary (updated 2026-12-29 — the v0.22.3 NPU rebase added the typed
+`RunList`/`wrap_bo` FFI bindings; counts below are SAFETY-annotation-derived,
+one annotation per unsafe item by policy):
 
-| Crate | `unsafe` blocks | Notes |
+| Crate | `unsafe` items | Notes |
 |---|---|---|
 | `cc-launcher` | 0 | `#![warn(unsafe_op_in_unsafe_fn)]` crate-wide |
-| `cc-flash-serve` | 10 (+2 `unsafe impl Send/Sync`) | `hip.rs` (7: dlopen/dlsym HIP runtime loader + `dmalloc`/`error_string` FFI), `fatbin.rs` (2: `hipModule*` code-object loading; plus the `KernelRegistry` Send/Sync impls), `hgn.rs` (1: read-only `memmap2` checkpoint mapping) |
+| `cc-flash-serve` | 12 | `hip.rs` (7: dlopen/dlsym HIP runtime loader + `dmalloc`/`error_string` FFI), `fatbin.rs` (4: `hipModule*` code-object loading + the `KernelRegistry` Send/Sync impls), `hgn.rs` (1: read-only `memmap2` checkpoint mapping) |
 | `cc-halogen-tools` | 0 | `#![warn(unsafe_op_in_unsafe_fn)]` crate-wide |
-| `cc-halogen-npu` | 23 | `xrt/ffi.rs` (3: dlopen/dlsym XRT loader), `xrt/session.rs` (20: XRT C++ ABI lifecycle calls over owned heap slots) |
+| `cc-halogen-npu` | 31 | `xrt/ffi.rs` (4: dlopen/dlsym XRT loader), `xrt/session.rs` (27: XRT C++ ABI lifecycle calls over owned heap slots, incl. the v0.22.3 `runlist` family and `Device::wrap_bo`) |
 | `cc-halogen-healthcheck` | 0 | `#![warn(unsafe_op_in_unsafe_fn)]` crate-wide |
 
-**33 `unsafe` blocks across two crates**, every one confined to a dedicated
+**43 annotated unsafe items across two crates**, every one confined to a dedicated
 FFI/loader module behind a safe API, every block carrying a `// SAFETY:`
 annotation, and every module shipping tests for its invariants and failure
 modes. The only external dependency in the entire workspace is `memmap2 0.9`
@@ -158,11 +170,17 @@ Current state of the work:
 - All five entry points (`cold-cathode`, `flash_serve`, `halogen-tools`,
   `halogen-npu`, `halogen-healthcheck`) are implemented in Rust and their CLI
   contract matrices are in place.
-- The vendored reference is at v0.20.5 and its CLI-visible additions are ported:
-  agent-guard mode parsing with NPU model injection, reply-cache budget
-  accounting, the NPU stall watchdog, host-floor backoff restart, the
-  speech-out flag plumbing, the v0.20.5 convert grammar (`--vis`/`--aud`) and
-  the weights stamp — all verified against the reference binaries.
+- The vendored reference is at v0.22.3 and its CLI-visible additions are ported
+  and verified against the reference binaries (350/350 differential tests,
+  fmt/clippy clean, `nix flake check` green — certified 2026-12-29): the
+  multi-engine dispatch layer (HGN1 checkpoint sniffing, family selection
+  across `flash_next`/`qwen4a3`/`dense27`, `HALOGEN_IMAGE_ENGINES`/`_GEOM`/
+  `HALOGEN_TOOLS_BIN` membership gates with exact refusal wordings), the
+  16-verb `halogen-tools` contract (`paired`, `head-*`, `calibrate`,
+  `draft-vocab`, `%.17g` formatting emulation, a std-only SHA-256 HGN1
+  reader), the `halogen-npu` `[--form qad]` probe/convert grammar with the
+  rebuilt 28-symbol XRT stub, and the pure-bash `/dev/tcp` healthcheck probe
+  (python3 dependency retired — exit 127 structurally unreachable).
 - GPU-gated paths (ROCm-dependent inference behaviour, NPU/XRT probes) are
   deferred on non-GPU hosts; GPU-dependent outputs are compared structurally,
   not token-for-token.
@@ -175,5 +193,5 @@ Current state of the work:
   reference's shipped AMDGPU code objects on ROCm hosts (module registry
   in place), but routing the forward pass through those kernels — and the
   resulting generation-latency parity with upstream — is still in progress.
-- Changes land on `main` through reviewed commits from the `init` working
-  branch.
+- Changes land directly on `main` through reviewed commits (the branch model
+  settled 2026-12-13; the `init` worktree is spent).

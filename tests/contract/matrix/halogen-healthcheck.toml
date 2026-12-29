@@ -14,6 +14,26 @@
 # gating runs prepend the v0.22.3 bin dir to PATH (ref = 0.22.3); an ambient
 # no-override run in the nix dev shell resolves the ref to v0.20.5, whose
 # retired 127 api rows legitimately diverge — recorded in spec §Ground truth.
+#
+# Hermeticity audit 2026-12-29 (phase-8 close-out). Six cases below ride
+# whatever SERVICE answers on the engine port (default 127.0.0.1:8730): the
+# 2026-12-14 ground-truth capture had a live PONG responder, the close-out
+# review suspected a leftover one, and on the current host nothing listens
+# there (connect refused, re-checked 2026-12-29; this box ships no
+# ss/netstat to identify an owner even when something does). Such cases
+# swing between flaking (world state flipping mid ref-vs-subject pair) and
+# silently DEGRADED runs (two identical refusal paths compared green while
+# the case proves nothing about the PONG handshake), and cc-contract-tests
+# offers no helper-process facility nor per-case setup keys to stand up a
+# controlled synthetic responder for the case duration — schema parsing
+# (matrix.rs) accepts only the frozen key set. They are therefore marked
+# deferred-with-reason below, labelling the coverage hole honestly until
+# the harness grows that mechanism. The REMAINING cases are deterministic
+# by construction: the HALOGEN_PORT/HALOGEN_API_PORT=1 rows meet connection
+# refusal before any probe logic runs; the three usage rows open no sockets
+# at all; api-default-port keeps its differential property under any
+# PERSISTENT 8731 occupant (reference and subject face the same wire), the
+# residual exposure being mid-run transients only.
 
 # --- auto (default mode) --------------------------------------------------
 
@@ -22,18 +42,24 @@ name = "auto-no-args"
 mode = "auto"
 spec = "§Entry points and modes — `auto` (default); §Ground truth 2026-12-14 (probe 8731 closed → engine → PONG → exit 0)"
 args = []
+deferred = true
+reason = "auto falls back to engine_ok once 8731 is closed, so the success path (exit 0) needs a stable PONG-speaking engine listener on 127.0.0.1:8730; none listens on the audited host and the runner cannot spawn a controlled responder for the case duration (no helper-process facility; frozen matrix schema), deferring until that mechanism lands"
 
 [[case]]
 name = "auto-explicit"
 mode = "auto"
 spec = "§Entry points and modes — `auto`; §Ground truth 2026-12-14 row `halogen-healthcheck auto`"
 args = ["auto"]
+deferred = true
+reason = "same ambient-8730 dependency as auto-no-args: the explicit `auto` argument changes no wiring, the outcome rides the engine-port responder's presence and stability, and no deterministic substitute is available within the harness's capabilities"
 
 [[case]]
 name = "auto-empty-arg"
 mode = "auto"
 spec = "§Entry points and modes — `${1:-auto}` empty-arg defaulting"
 args = [""]
+deferred = true
+reason = "same ambient-8730 dependency as the other auto rows: empty-arg defaulting is only observable through the downstream probe verdicts, which require a stable PONG listener to reach their intended (exit 0) outcome"
 
 # --- engine ---------------------------------------------------------------
 # (engine_ok is byte-identical between v0.20.5 and v0.22.3 — spec
@@ -44,7 +70,10 @@ name = "engine-open-port"
 mode = "engine"
 spec = "§engine mode — PONG from 127.0.0.1:8730 (live at capture); §Ground truth 2026-12-14 rows `engine`"
 args = ["engine"]
+deferred = true
+reason = "flagship ambient-responder case: intended outcome (PONG, exit 0) exists only while SOMETHING listens and answers on 127.0.0.1:8730 — the leftover responder suspected by the 2026-12-14 review is unverifiable without ss tooling and gone on the current host, where the case silently degrades into comparing two refusal paths"
 
+# Deterministic: connection refused before any probe logic.
 [[case]]
 name = "engine-closed-port"
 mode = "engine"
@@ -52,19 +81,29 @@ spec = "§engine mode — connect failure → exit 1, silent"
 args = ["engine"]
 env = { HALOGEN_PORT = "1" }
 
+# State-independence footnote: with a live responder this witnesses the
+# read-timeout machinery; without one it degenerates to the same exit-1
+# refusal path — either way the observable is stable ACROSS world states,
+# but the INTENDED mechanism witness is unreachable, hence deferred with the
+# others rather than kept as decorative coverage.
 [[case]]
 name = "engine-wait-override"
 mode = "engine"
 spec = "§Environment variables — HALOGEN_ENGINE_PING_S as the PONG read timeout; §Ground truth 2026-12-14"
 args = ["engine"]
 env = { HALOGEN_PORT = "8730", HALOGEN_ENGINE_PING_S = "5" }
+deferred = true
+reason = "outcome VARIES with engine-port world state (fast 0 against a stable responder, 1 against a dead or unresponsive listener), so the case pair can disagree when state flips mid-run; the timeout machinery is only witnessed with a live responder and the harness cannot provision one"
 
+# Same state-blind-degeneracy class as engine-wait-override above.
 [[case]]
 name = "engine-invalid-wait"
 mode = "engine"
 spec = "§Environment variables — non-numeric HALOGEN_ENGINE_PING_S makes `read -t` fail → exit 1"
 args = ["engine"]
 env = { HALOGEN_PORT = "8730", HALOGEN_ENGINE_PING_S = "abc" }
+deferred = true
+reason = "the intended witness (read -t rejecting a non-numeric interval) only runs once connect+write succeed, i.e. against a live 8730 responder; with no listener the case exits 1 via the refusal path regardless — green but vacuous — and no controlled responder mechanism exists to restore the intended condition"
 
 # --- api ------------------------------------------------------------------
 # Re-derived for v0.22.3: pure-bash /dev/tcp probe; silent 1 on probe
@@ -73,6 +112,9 @@ env = { HALOGEN_PORT = "8730", HALOGEN_ENGINE_PING_S = "abc" }
 # §Exit codes (retired 127), §Ground truth 2026-12-14 (api rows + synthetic
 # responder wire capture).
 
+# Kept active per the audit: whatever persistently occupies 8731, reference
+# and subject both probe the same wire and stay comparable; the residual
+# exposure is mid-run transients only.
 [[case]]
 name = "api-default-port"
 mode = "api"
@@ -87,6 +129,7 @@ args = ["api"]
 env = { HALOGEN_API_PORT = "1" }
 
 # --- usage errors -----------------------------------------------------------
+# Socket-free: these rows exercise only the argument surface.
 
 [[case]]
 name = "usage-bogus"
