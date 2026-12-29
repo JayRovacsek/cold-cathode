@@ -1,0 +1,59 @@
+# loom-decompile/diagnostics-corpus.txt -- engine-side operator-facing messages (verbatim, round 3)
+
+Captured via `strings -n 8+` over bin/flash_serve-loom, filtered to human-directed diagnostics
+(build-path fragments, IR boilerplate and compiler-comment noise excluded). These JOIN the
+round-1 CATEGORY A/B/C launcher registry and the round-2 FE registries to complete the
+three-tier refusal/diagnostic picture (O89). Tier labels: [LOAD] = card/package validation at
+start (loom_serve_model_configuration_load / lp_sink); [RUNTIME] = per-request engine emission
+(Engine::on_* handlers); [OPTION] = argv/device-configuration plane (main /
+loom_serve_device_configuration_*).
+
+## [LOAD] card & package validation
+
+  --preset requires a model card; a deployment selects model.preset
+  the package exported no logits row (card config llm.logits, or LOOM_HALOGEN_LOGITS)
+
+## [RUNTIME] request-plane emissions (Engine::on_gen verified xref; siblings inferred from corpus)
+
+  LOGPROBS / TOPLP: this engine was started without --logprobs (the package's logits export is off)
+  logprobs: this engine was started without --logprobs
+  KEEP needs a checkpoint_capacity (start with --checkpoints=N or a preset that sets it)
+
+## [RUNTIME/OPTION] package-kind gates (which compilations a kind admits)
+
+  BGEN not supported on a Loom recognition package (use BRECOG)
+  BGEN not supported on a Loom speech package (use SPEECH)
+  BRECOG needs a Loom recognition package
+  BGEN not supported on a Loom media model            (paired diagnostic form: "D -1 error 0 0 0 0 …")
+  BRECOG not supported on a Loom media model
+  IMG requires a Loom image model
+  CALL (a forced call's opening) is the qwen_xml form's; this package's is `…
+
+## [OPTION] device-configuration plane
+
+  --devices cannot be combined with --device or single-device backing, slab, memory, or idle flags
+  --device is required, or provide --devices=path.json
+  --device is required; specify a HAL device URI
+  multiple devices require named entries in --devices=path.json
+  more than one --device= flag was specified; this operation requires exactly one device
+  no devices specified; use --list_devices to see the available devices and specify one or more with --device=
+  --device_profiling_mode is nonempty. The output is written by tooling
+  --print_device_statistics cannot be combined with --device_profiling_output
+  --device_profiling_counter requires --device_profiling_mode=counters or --device_profiling_mode=counter-ranges
+  (profiling/flush/filter family -- full list in the capture pass; port-relevant subset only)
+
+## Support-plane strings (not refusals; recorded for completeness)
+
+  CFG graph is malformed; run Loom verification before liveness analysis
+  CFG graph is malformed; run Loom verification before ownership lifetime analysis
+  (card default)
+  0 (Loom's least recently used)
+  Machine JSON with named devices and explicit storage pools. Mutually exclusive with --device and single-device memory/idle options.   [--devices help]
+  Device completion policy for all devices: active favors latency; blocking disables optional polling. Requests remain asynchronous. Overrides wait_mode in --devices; default active.
+  Shared elastic physical-backing budget; a nonzero limit requires elastic backing. … Accepts byte counts or size strings such as 64gib.
+  Acquire reusable elastic state-page backing before serving, e.g. 1gib. Rounded up to whole physical slabs within --memory_bytes. … Default zero.
+  High-level preset for common deployment scenarios (overrides distribution and performance_level if specified):
+
+NOTE: none of the FE request-time refusal wordings ("… is not supported by the Loom engine (…)",
+not_implemented list, gpu_model_refusal) appear in the binary -- verified by direct string search
+(round 2 loom-integration-notes.txt §2 remains the sole source for those; see string-xrefs.txt obs. 4).

@@ -1,0 +1,78 @@
+# loom-decompile/o90-predicate-truth-table.txt -- exact divergence domain + recommendation (round 3)
+
+## The two predicates (sources pinned)
+
+  LAUNCHER (deploy/entrypoint.sh @ v0.26.0, snapshot line-cited in round-1 refusal appendix):
+    loom_package()  := [ -d "$HALOGEN_CHECKPOINT" ] && [ -f "$HALOGEN_CHECKPOINT/model.json" ]
+    Effect: dispatches the process to flash_serve-loom (engine_bin/engine_argv/loom_need);
+    nothing else about the folder is inspected at dispatch time.
+
+  FRONT-END (share/halogen/tools/serve_api.py @ 0.26.0 package, L5288ff, round-2 read):
+    is_package_folder(w) := isfile(w/model.json)
+                            AND NOT isfile(w/tokenizer_config.json)
+                            AND ( isfile(w/tokenizer.json) OR is_loom_non_text_package(w) )
+    where is_loom_non_text_package(w) := set(services[*].kind) nonempty AND subset of
+        {recognition, speech, image, mesh}   (_LOOM_NO_ROOT_TOK_KINDS, L5235)
+    Effect: chooses the SERVING/TOKENISATION stack -- package-folder path loads the package's own
+    tokenizer.json via PreTrainedTokenizerFast with NATIVE_SPLIT_STATE="the Loom package's own
+    tokenizer.json (the package renders its chat)"; otherwise the HF-style path (tokenizer_config
+    present => transformers AutoTokenizer stack via tokenizer_dir()).
+
+## Truth-table enumeration of the divergence domain
+
+Inputs: M = model.json present?  TC = tokenizer_config.json present?  TJ = tokenizer.json present?
+        K = all service kinds subset-of {recognition,speech,image,mesh} (non-text package)?
+
+  M  TC  TJ  K | launcher dispatches loom? | FE serving stack     | agreement?
+  --  --  --  --|--------------------------|----------------------|----------
+  1   0   1   * | YES                      | package-folder       | agree
+  1   0   0   1 | YES                      | package-folder       | agree
+  1   0   0   0 | YES                      | NON-package (HF-ish) | DIVERGE-A
+  1   1   *   * | YES                      | NON-package (HF-ish) | DIVERGE-B
+  0   *   *   * | no                       | non-package          | agree
+
+  DIVERGE-A (model.json only, text-kind or no kinds, no tokenizer.json): process runs the Loom
+    engine while the FE serves it as a plain (broken-for-HF) checkpoint folder: tokenizer
+    resolution falls to the /tokenizer mount or dirname/tokenizer fallbacks; loom_integrated
+    features (server_defaults, not_implemented surface) absent. Net observable: a Loom-backed
+    server WITHOUT the Loom serving affordances.
+  DIVERGE-B (model.json + tokenizer_config.json, any kinds): same asymmetry, but the folder
+    SHAPE says "HF transformers dir that happens to carry a model.json". Most plausible upstream
+    INTENT: the TC veto protects HF-style directories from being mistaken for Loom packages by the
+    FE -- i.e. the predicates govern DIFFERENT decisions (process dispatch vs tokenizer stack) and
+    the overlap is deliberate layering, not an oversight. Evidence for deliberateness: the FE's
+    complementary load_serving_tokenizer explicitly branches on tokenizer.json presence inside
+    package folders, and loom.md documents "the package's own tokenizer.json is used when
+    /tokenizer holds none" -- a package WITHOUT tokenizer.json and with text kinds (DIVERGE-A) is
+    outside every documented configuration.
+
+## Behaviour at the engine tier (round-3 symbol evidence)
+
+The engine's card loader (loom_serve_model_configuration_load) validates CARD content
+(preset-vs-card etc.), not folder sibling files: it never inspects tokenizer_config.json/tokenizer
+.json. So in both divergence corners the engine happily loads whatever model.json names; the
+asymmetry manifests purely in the FE tier. (Device-bound remainder: exact loader error wordings
+for malformed cards -- unverifiable without a GPU/package; diagnostics corpus covers the
+string-level plane.)
+
+## Recommendation: MIRROR the quirk (with documentation), do not normalise
+
+Rationale, evidence-anchored:
+
+1. Parity discipline (R4 / certification history): cold-cathode's contract is reproduction of
+   OBSERVABLE shipped behaviour. Normalising either predicate changes behaviour in DIVERGE-A/B
+   relative to the shipped artefacts -- a self-inflicted parity break with zero user benefit.
+2. The asymmetry is SELF-LIMITING and arguably intentional (layered dispatch vs tokenisation
+   decisions; see intent evidence above). Mirroring costs nothing beyond two honest predicates.
+3. Filing upstream: worth ONE observation-issue (docs repo says "Send the analysis in an issue"),
+   framed as "launcher loom_package() is looser than FE is_package_folder(); DIVERGE-A/B corners
+   yield a Loom-backed server without Loom serving affordances" -- low priority, no fix expected
+   in this repo's no-inbound-code policy.
+4. Port implementation shape: cc-launcher keeps the two-condition predicate EXACTLY; the serving
+   stack decision stays FE-side (deliver-via-bump python). Unit tests pin BOTH truth tables
+   (five rows above + the K-subset corner) so future upstream normalisation is DETECTED rather
+   than inherited silently.
+
+Cross-references: launcher predicates -- entrypoint-v0.26.0.sh L1115 + need_tokenizer branch
+(refusal-wordings C L1535/L1542); FE predicates -- serve_api.py L5235/L5288ff reads (round-2
+loom-integration-notes.txt §§2, O90 body); engine loader -- string-xrefs.txt row 4.

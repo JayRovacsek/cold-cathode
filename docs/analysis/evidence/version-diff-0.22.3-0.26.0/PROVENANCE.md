@@ -116,3 +116,35 @@ relation explained (patchelf rewrite; pristine hash 066be276… remains canonica
 unpatched artefact); entrypoint translation faithfulness. The IMPACT-MATRICES cross-version
 stderr-delta claim is superseded by npu-repro.txt.
 
+---
+
+## ROUND 3 ADDENDUM (loom-engine depth pass; appended 2026-12-29, later same day)
+
+Ceiling solve: the round-2 REA provider_timeout (330 s Ghidra startup deadline) was addressed with
+the provisioning doc's documented env alias REA_GHIDRA_STARTUP_TIMEOUT_MS=900000 and a CLEAN
+retry (round 2's rejection was the session shell harness denying the command's `rm -rf` prefix —
+a policy block, not a REA failure). The retry COMPLETED (rc=0): canonical envelope archived as
+`loom-decompile/rea-analyze-envelope.json` (evidence_id ev_d6a3fece…bc1; Ghidra 12.1.4 binary
+inventory — 39 segments, 76,771 defined strings, 39,519 procedures; persistent snapshot 59,821 B
+under `.tmp/vdiff23/r3/rea-snapshot/loom3`, ephemeral-DB limitation noted by the provider: future
+body-level queries re-import the artefact). The agenda did NOT depend on it — the mission's
+symbols-first allowance carried everything: on the UNSTRIPPED target (51,713 nm symbols) the
+nm/strings/objdump-xref method localised every round-3 question to a NAMED FUNCTION or VERBATIM
+STRING (loom-decompile/method.txt holds the reproduction recipes; .rodata is identity-mapped in
+this binary, so string file-offsets double as vaddrs).
+
+Round-3 corpus (all under `loom-decompile/`): method.txt (ceiling mechanism + recipes),
+symbol-map.txt (namespace histogram + port-relevant function groups + decompilation-necessity
+verdict), string-xrefs.txt (four string->function localisations: HALOGEN_ENGINE_SOCK read in
+`main`; logprobs refusal in `Engine::on_gen`; card-logits diagnostic in `lp_sink`;
+preset-vs-card validation in `loom_serve_model_configuration_load`), diagnostics-corpus.txt
+(engine-side operator messages, three tiers), endpoint-binding-table.txt (engine-embedded
+kind->route fragments + per-package info-JSON field set), o90-predicate-truth-table.txt
+(divergence domain enumeration + MIRROR recommendation).
+
+Method deviation recorded: no Ghidra DECOMPILE body was required or archived this round (agenda
+fully answered at symbol/string level; the snapshot path stays available for a future body-level
+question). No cargo builds were run (evidence-only round, per constraint). Target-lock/store-lock
+patience: all reads went through the gcroot symlinks with no nix invocations needed.
+
+

@@ -1,0 +1,52 @@
+# loom-decompile/endpoint-binding-table.txt -- engine-embedded service/kind/endpoint contract (round 3)
+
+Captured verbatim from bin/flash_serve-loom string tables. The ENGINE (not only the FE) carries a
+kind->route binding table and a per-package info-JSON shape; together they define the observable
+contract phase-9 matrices must assert for Loom starts (O80/O87/O91 anchors).
+
+## Service/endpoint binding templates (string literals, verbatim)
+
+  ,"kind":"image","service":"image","modalities":["image"]
+  ,"kind":"mesh","service":"mesh","modalities":["mesh"]
+  ,"service":"recognition","endpoint":"/v1/audio/transcriptions","rows":
+  ,"service":"speech","endpoint":"/v1/audio/speech","rows":
+  ,"service":"text"
+
+Interpretation (marked as interpretation): the fragments compose JSON service descriptors --
+{text -> chat routes (completions/responses/messages, per FE), speech -> /v1/audio/speech,
+recognition -> /v1/audio/transcriptions, image -> /v1/images/{generations,edits} + modalities
+advertising, mesh -> /v1/3d/generations + modalities advertising}. The FE's seven new route
+literals (routes-new.txt) and the engine's binding fragments agree; /v1/audio/voices[/remove]
+appear FE-side only (package-declared voice_upload feature).
+
+## Per-package info-JSON field templates (verbatim)
+
+  ,"rows":1,"context":0,"image":true, "logprobs":false,"count":false,"sampler":false,
+   "progress":false,"checkpoints":0,"max_sessions":0,"llm_config":null}
+  ,"rows":1,"context":0,"image":false,"mesh":true, "logprobs":false,"count":false,"sampler":false,
+   "progress":false,"checkpoints":0,"max_sessions":0,"llm_config":null}
+
+Field set the engine reports per loaded package: rows, context, image, mesh, logprobs, count,
+sampler, progress, checkpoints, max_sessions, llm_config. Cross-references:
+
+  * logprobs flag <-> the [LOAD] "no logits row" diagnostic <-> card config llm.logits /
+    LOOM_HALOGEN_LOGITS <-> FE's HALOGEN_LOOM_LOGPROBS gate <-> loom.md's "card must turn its
+    logits export on" limit. One coherent chain, now pinned on all three tiers.
+  * max_sessions <-> launcher's --max-sessions (HALOGEN_KV_SLOTS) contract.
+  * llm_config <-> loom_native.mode_of()'s "package carries llm_config.json (its chat block)"
+    native/token decision (loom-integration-notes.txt §2).
+  * sampler flag <-> HALOGEN_LOOM_SAMPLER overlay applicability ("packages that can take the
+    sampler overlay").
+  * NOTE: cache_mode / checkpoint_format / bin_gen (FE-side Engine.info keys queried by
+    reply_ids_active / loom branches) have NO string counterpart in the engine binary -- they are
+    FE-DERIVED keys, not engine-reported fields (O91/O87 residue: honest device-bound remainder).
+
+## Card schema surface (string evidence)
+
+  $schema schema_version model origins programs services variants presets
+  (card root keys the engine's loader recognises; matches the launcher's inline-python walk over
+   services/presets and the FE's loom_package_service_kinds projection.)
+  .launch-config.loombc   /program/llm.loom   /halogen_genllm_sampler.loom.in
+  (compiled-programme artefact names inside the package/workspace; loom-build.txt's
+   halogen_genllm_sampler.loom.in ties the build provenance to the runtime lookup.)
+  %s/loom-%016llx          (temporary/workspace path pattern)

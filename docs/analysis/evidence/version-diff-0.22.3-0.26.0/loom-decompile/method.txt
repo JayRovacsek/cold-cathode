@@ -1,0 +1,43 @@
+# loom-decompile/method.txt -- round-3 ceiling solve + methodology record
+
+## The ceiling (round 2) and its exact resolution
+
+Round 2: `rea analyze bin/flash_serve-loom` returned provider_timeout — Ghidra exceeded its
+configured 330 s startup deadline (REA envelope: `"code":"provider_timeout"`,
+`remediation.action`: "use update_analysis_settings with setting ghidra.startup_timeout_ms …
+above 330000, or set REA_GHIDRA_STARTUP_TIMEOUT_MS in the launch environment"). The round-2
+RETRY was not a REA failure: the session shell harness REJECTED the whole command
+(permission.denied) before execution — its payload began with `rm -rf`, which tripped the
+dynamic-execution deny rule seen earlier in this repo's sessions.
+
+Round-3 mechanism (what actually changed):
+
+1. Knob identified from the repo's own provisioning doc (`docs/analysis/rea-provisioning.md`
+   lines 217-219): `ghidra.startup_timeout_ms` default 330 000, max 2 147 483 647, with the
+   ENV ALIAS `REA_GHIDRA_STARTUP_TIMEOUT_MS` honoured at process launch (the CLI itself exposes
+   no per-command timeout flag — `rea analyze --help` checked; the knob is env/config-level,
+   matching the provisioning doc's "plus optional REA_GHIDRA_LANGUAGE_ID …" family).
+2. Retry launched CLEAN: no `rm -rf` prefix (fresh snapshot path
+   `.tmp/vdiff23/r3/rea-snapshot/loom3` instead of wiping round-2's), env exported inline:
+   `REA_GHIDRA_STARTUP_TIMEOUT_MS=900000`, `source .tmp/rea/env.sh` first (Ghidra 12.1.4 +
+   openjdk 21 from the gcroot symlink, per its doctrine), backgrounded with a 2000 s outer
+   timeout. Outcome recorded in the round-3 addendum of PROVENANCE.md when the job lands.
+3. Independent of (2)'s outcome, the MISSION'S symbols-first allowance carried the agenda:
+   the target is UNSTRIPPED (51,713 symbols; `nm -C` census archived as
+   `.tmp/vdiff23/r3/loom-symbols.txt`, namespace histogram in symbol-map.txt), so function-level
+   localisation needs no decompiler at all — string-address xrefs via one `objdump -d` pass with
+   awk symbol-tracking resolved every round-3 question to a NAMED FUNCTION (string-xrefs.txt).
+   Decompile-on-demand remains available for body-level detail if a future round needs it.
+
+## Reproduction recipes (all read-only against the gcroot-resolved package)
+
+  P26=$(readlink -f .gcroot/halogen-flash-server-0.26.0-xrt-vendored)
+  nm -C "$P26/bin/flash_serve-loom" | sort                      # symbol census
+  strings -t x "$P26/bin/flash_serve-loom" | grep -F '<needle>' # string file offsets
+  # .rodata is IDENTITY-mapped in this binary (Address==Offset, readelf -S), so offsets ARE vaddrs:
+  objdump -d --no-show-raw-insn "$P26/bin/flash_serve-loom" | awk '
+    /^[0-9a-f]+ <.*>:$/ { sym=$0 }
+    /<vaddr-hex>/       { print sym; print $0 }' | sort -u      # xref -> containing function
+  # nearest-preceding T/t symbol pins containment exactly:
+  awk -v target=$((0xADDR)) '$2 ~ /^[Tt]$/ { a=strtonum("0x"$1); if (a<=target) last=$0 }
+      END { print last }' loom-symbols.txt

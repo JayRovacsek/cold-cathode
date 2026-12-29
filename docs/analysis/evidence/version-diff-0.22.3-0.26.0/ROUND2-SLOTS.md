@@ -21,15 +21,18 @@ addendum for resolution and the sidecar-labelling rule).
 | models.diff | DONE -- NIL | `package-tree-compare.txt` | opt/halogen/npu/models.txt IDENTICAL (sha eb434269…); O82 nil-expected confirmed; halogen-npu.real byte-identical (3d0b6f3b…) |
 | data-assets-new.txt | DONE (round-2 edition) | `data-assets-round2.txt` | loom-build.txt verbatim + pristine-vs-packaged hash relation explained; xrt manifest re-verified 3/3; verify_tasks/stock-maps/tune-plans/hsaco hashes+sizes recorded |
 | NPU cross-version delta cross-check | DONE -- SUPERSEDED | `npu-repro.txt` | builder's claimed stderr delta reclassified as measurement artifact (wrapper-vs-raw instrumentation asymmetry in their own manifest); shipped wrapper contract is generation-invariant on exercised paths; phase-9 re-grounding guidance included |
-| decompiler depth (REA/Ghidra) | DEFERRED (documented) | scratch attempt logs `.tmp/vdiff23/r2/rea-analyze{,2}.json/.err` | rea 6.8.0 + Ghidra 12.1.4 healthy (doctor PASSED); `rea analyze bin/flash_serve-loom --snapshot …` attempt #1 returned provider_timeout at the 330 s startup ceiling (its own envelope: retryable, env-var remedy). Attempt #2 (raised REA_GHIDRA_STARTUP_TIMEOUT_MS, fresh snapshot dir) was REJECTED by the session's shell-permission policy before execution. All round-1 behavioural uncertainties were nonetheless resolved at SOURCE level this round (loom-integration-notes.txt); remaining depth questions are device-bound and cannot be runtime-verified on this host regardless of decompilation -- escalation path stays open for a hardware-equipped round-3 session |
+| decompiler depth (REA/Ghidra) | DONE (round 3) | `loom-decompile/` corpus + `PROVENANCE.md` round-3 addendum | Ceiling SOLVED: env alias `REA_GHIDRA_STARTUP_TIMEOUT_MS=900000` (documented in rea-provisioning.md; CLI exposes no per-command flag) + a CLEAN retry -- round 2's attempt #2 was REJECTED by the session shell harness (its `rm -rf` prefix tripped the dynamic-execution deny rule), a policy block, not an REA failure. Round-3 retry completed rc=0: canonical envelope archived as `loom-decompile/rea-analyze-envelope.json` (evidence_id ev_d6a3fece…; 39 segments, 76,771 defined strings, 39,519 procedures; persistent snapshot 59,821 B under `.tmp/vdiff23/r3/rea-snapshot/loom3`; provider notes the Ghidra DB is ephemeral -- body-level re-queries re-import). BODY-LEVEL DECOMPILE TURNED OUT UNNECESSARY: on the UNSTRIPPED target (51,713 nm symbols) the symbols-first method (nm + strings + one objdump-xref pass) localised EVERY round-3 agenda question to a named function or verbatim string. Round-2 attempt logs remain in scratch as history. |
 
 ## Still deferred, with reasons
 
 1. **Embedding-package refusal locus** -- loom.md claims "Embedding packages are not served";
    no FE literal exists (verified), so enforcement must be engine-side at card load. Cannot be
-   observed without a device or a Ghidra decompile of the card-loader path; snapshot retained in
-   scratch for a future session. Low port stakes (launcher already declines nothing here; FE
-   triage handles kinds).
+   observed without a device; snapshot retained in scratch for a future session. Low port stakes
+   (launcher already declines nothing here; FE triage handles kinds). *(R3 note: the card-loader
+   path is now symbol-localised -- `loom_serve_model_configuration_load`; the diagnostics corpus
+   shows its validations concern CARD CONTENT (presets, logits row) with no tokenizer-sibling
+   inspection and no embedding-specific refusal string, so any embedding gate plausibly lives
+   deeper at device/runtime init -- a genuine escalation candidate only if matrices ever demand it.)*
 2. **Sampler-overlay / structured-output internals inside flash_serve-loom** -- device-bound;
    parity surface is the FE refusal cluster (captured verbatim in loom-integration-notes.txt §2),
    which round 2 fully documents. Escalate only if a parity failure appears in matrices.

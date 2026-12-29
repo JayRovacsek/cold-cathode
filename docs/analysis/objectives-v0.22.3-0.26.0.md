@@ -393,6 +393,7 @@ Packaging-layer corrections observed (not objectives — builder-lane facts to r
   entrypoint's `front-door)` mode `cat`s `opt/halogen/bin/halogen`, which in the nix package is a
   STATIC ELF; the image-era artefact at that path was evidently a printable script. Cosmetic for
   the port (front doors are consume-as-data), potentially confusing for operators.
+  **(R3: confirmed filed here — round-2 §8 is the annotation of record; no further action.)**
 
 - [ ] **O87 — New IPC/transport surface: engine `--sock`, FE `unix:` channel, `HALOGEN_BIN_WIRE`.**
       The qwen4a3 engine binary gained `--sock PATH` (new usage variant;
@@ -403,6 +404,15 @@ Packaging-layer corrections observed (not objectives — builder-lane facts to r
       Verify: cc-flash-serve protocol parity tests should COVER socket transport + bin-wire framing
       as OPTIONAL surfaces (matrix); decision needed whether cold-cathode's FE re-exposes the
       channel at all (recommendation: expose, default TCP, parity-test both).
+      **R3: CONTRACT DERIVED (function-level).** The loom engine reads `HALOGEN_ENGINE_SOCK`
+      directly IN `main` (string-xrefs.txt row 1 — env-driven, NOT a CLI flag; contrast the
+      qwen4a3 engine's `--sock` FLAG: transport selection is per-family inconsistent upstream).
+      Engine imports socket/bind/listen/accept4 + exposes `loom_serve_finite_http_*` and
+      `status_to_http(iree_status)` planes; the wider device-option refusal plane
+      (`--device`/`--devices=path.json` mutual exclusion, HAL-device-URI requirement,
+      `--list_devices`) is catalogued in diagnostics-corpus.txt [OPTION]. Observable contract for
+      phase 9: engine LISTENS on the env-named path when set (operator chooses naming; stale-path
+      unlink/fallback behaviour is device-bound remainder); FE connects outward via `unix:`.
 - [ ] **O88 — Cross-model 404 refusal (`gpu_model_refusal`, #322).** npu_api gains a `GPU_MODELS`
       registry {(flash_next, dense27, qwen4a3) → (model id, checkpoint name)} and refuses requests
       naming ANOTHER halogen GPU model with the captured wording ("The model `<name>` is one of
@@ -410,12 +420,24 @@ Packaging-layer corrections observed (not objectives — builder-lane facts to r
       HALOGEN_CHECKPOINT set to its checkpoint (<ckpt>)"), gated by `HALOGEN_MODEL_NAME_CHECK`.
       Byte-confirmed in the built package (`py-diff-npu_api.txt`, +15 lines — the module's ONLY
       change). Verify: matrix case per geometry pair; refusal-wording equality test.
+      **R3: NEGATIVE EVIDENCE FILED.** Direct string search of the loom engine binary: ZERO hits
+      for the refusal wording or any mirror ("one of halogen's models" etc. — string-xrefs.txt
+      obs. 4). Issuance is FE-exclusive (npu_api.py); the engine plays no part. Matrix scope
+      unchanged; the registry entry is now provably single-source.
 - [ ] **O89 — Loom FE refusal-wording registry.** The `loom_refusal()` template + its six captured
       instances (strict tools / THINK_PRESENCE_PENALTY / images / keep-fork / multi-key tenants /
       max_thinking_tokens) and the `LOOM_NOT_IMPLEMENTED` /health surface are new parity targets
       (`loom-integration-notes.txt` §2, verbatim). Deliver-via-bump (FE internals) BUT the
       wordings belong in the refusal-parity matrix alongside CATEGORY A/B/C of round 1.
       Verify: matrix string-equality cases; /health shape assertions on a Loom start.
+      **R3: REGISTRY COMPLETE AT THREE TIERS.** FE request-time cluster (round-2, verbatim) +
+      ENGINE load/runtime/OPTION planes (`loom-decompile/diagnostics-corpus.txt`, verbatim, with
+      function localisation for the two xref-verified emitters: `Engine::on_gen` logprobs
+      refusal, `lp_sink` card-logits diagnostic, `loom_serve_model_configuration_load`
+      preset-vs-card). Engine mirrors NONE of the FE wordings (negative evidence,
+      string-xrefs.txt obs. 4) — single-source-per-tier proven. Kind-gate corpus (BGEN/BRECOG/
+      IMG/CALL-form) additionally sharpens O80's route↔kind correspondence against the engine's
+      embedded service/endpoint table (endpoint-binding-table.txt).
 - [ ] **O90 — Launcher↔FE Loom predicate divergence (QUIRK-PARITY decision).** Launcher
       `loom_package()` = (dir ∧ model.json); FE `is_package_folder()` = (model.json ∧
       ¬tokenizer_config.json ∧ (tokenizer.json ∨ non-text-kind)). A folder with model.json +
@@ -423,10 +445,24 @@ Packaging-layer corrections observed (not objectives — builder-lane facts to r
       package folder for FE serving/tokenisation. Upstream ships this asymmetry. Decision needed:
       mirror verbatim (recommended default under R4 quirk-parity) or harmonise and file upstream.
       Verify: unit test pinning BOTH predicates' truth tables on the four-corner fixture set.
+      **R3: DIVERGENCE DOMAIN ENUMERATED; RECOMMENDATION = MIRROR.** Full five-row truth table +
+      intent analysis in `loom-decompile/o90-predicate-truth-table.txt`: the predicates govern
+      DIFFERENT decisions (process dispatch vs tokenisation stack); DIVERGE-A/B corners yield a
+      Loom-backed server without Loom serving affordances; the engine's card loader never inspects
+      tokenizer siblings (symbol-localised), so the asymmetry is FE-tier-only and self-limiting.
+      Mirroring preserves shipped observable behaviour (parity discipline); one low-priority
+      observation-issue upstream; unit tests pin both tables so future normalisation is detected.
 - [ ] **O91 — Reply-records gating semantics.** `reply_ids_active()` activates HALOGEN_REPLY_IDS
       recording only when engine `cache_mode >= 2` AND `checkpoint_format != "loom"` — a
       cross-feature gate invisible at tag level. Verify: matrix case triplet (cache mode × format
       × REPLY_IDS) against the built FE.
+      **R3: KEY PROVENANCE SETTLED.** `cache_mode`/`checkpoint_format`/`bin_gen` have NO string
+      counterpart in the engine binary (endpoint-binding-table.txt NOTE): they are FE-DERIVED
+      info keys, not engine-reported fields. The engine's own per-package info surface is the
+      captured field set {rows, context, image, mesh, logprobs, count, sampler, progress,
+      checkpoints, max_sessions, llm_config} — matrices should assert against THAT contract, and
+      treat the FE derivations as bump-delivered internals. Device-bound remainder: the actual
+      info emission at load (values under a real package) — unverifiable on this host.
 
 Round-2 deferrals (full reasons in `ROUND2-SLOTS.md`): embedding-package refusal LOCUS
 (device-bound; no FE literal exists); sampler-overlay internals (device-bound; parity surface is
@@ -434,6 +470,13 @@ the captured FE cluster); raw full-string dumps (volume; reproduction commands r
 image layer walks (superseded by the sanctioned package sidecar); decompiler pass (REA healthy;
 provider startup timeout at 330 s on the 33.8 MB unstripped engine, retry blocked by session
 policy — escalation path open for a hardware-equipped session).
+**(R3 UPDATE: the slot is LIFTED. The clean retry (`REA_GHIDRA_STARTUP_TIMEOUT_MS=900000`, no
+`rm -rf` prefix to trip the harness) completed rc=0 and its canonical Ghidra inventory is
+archived as `loom-decompile/rea-analyze-envelope.json`. Body-level decompilation was NOT needed
+for any O87–O91 question regardless: on the UNSTRIPPED engine the symbols-first method closed
+every agenda item at function/string level. Records: PROVENANCE round-3 addendum;
+`loom-decompile/method.txt` (recipes), `symbol-map.txt`, `string-xrefs.txt`,
+`diagnostics-corpus.txt`, `endpoint-binding-table.txt`, `o90-predicate-truth-table.txt`.)**
 
 
 ## Verification apparatus summary
@@ -447,14 +490,17 @@ policy — escalation path open for a hardware-equipped session).
   O78, O80(byte), O81(byte),      strings/env/route/cli scrapes on built   per ROUND2-SLOTS.md
   O83(CLI), O84(hash),            references (bins-info, newenvs,          status column; all
   O85(bytes)                      py-diff-*, healthcheck/wrapper diffs)    reserved filenames filed
-  O87,O88,O89,O90,O91 (new)       same apparatus, round-2 editions          matrix phase remains
-  — decompiler-depth —            REA/Ghidra attempt on flash_serve-loom    DEFERRED (documented):
-                                  (unstripped, 51,713 symbols)              provider startup timeout
-                                                                             at 330 s; retry
-                                                                             policy-blocked; all
-                                                                          round-1 uncertainties
-                                                                          resolved at SOURCE
-                                                                          level regardless
+  O87,O88,O89,O90,O91            same apparatus + round-3                  matrix phase remains;
+  (new)                          loom-decompile/ symbol                    R3 anchors landed;
+                                 +nm/strings/objdump                       O90 decision = MIRROR;
+                                 forensics on unstripped                   device-bound remainders
+                                 engine (51,713 symbols)                   unchanged, honestly scoped
+  — decompiler depth —           REA inventory rc=0 (startup               LANDED (round 3):
+  (flash_serve-loom)             ceiling lifted via env var) +             provider ceiling solved:
+                                 symbol-map/string-xrefs/                  all O87-O91 questions
+                                 diagnostic corpus + truth                 answered at function/
+                                 table (loom-decompile/)                   string level; body-level
+                                                                           decompile NOT required
 
 Excluded as out of scope (recorded for completeness): numeric/tuning env cluster (SR-6 list —
 ~30 of 45 new identifiers); Loom sampler-overlay internals & card-format specifics (third-party

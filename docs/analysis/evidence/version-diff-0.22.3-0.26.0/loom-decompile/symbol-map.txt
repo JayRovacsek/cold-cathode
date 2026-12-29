@@ -1,0 +1,59 @@
+# loom-decompile/symbol-map.txt -- flash_serve-loom (0.26.0 package) symbol landscape, round 3
+
+Binary: bin/flash_serve-loom, 33,779,097 bytes, ELF PIE x86-64, UNSTRIPPED,
+51,713 nm symbols, BUILD-ID af6811992e598e765dd7cceeaf0e4aa5eac2d438,
+interpreter rewritten to nix glibc 2.44-57 by autoPatchelf (packaged sha256 6825ceec…;
+pristine upstream build hash 066be276… per opt/halogen/loom-build.txt — see data-assets-round2.txt).
+
+## Namespace histogram (top)
+
+    9748 cxx::            (embedded C++-source import/compile stack — loomc_cxx_*)
+    2721 std::
+    1307 loom::           (bytecode IR, types, launch bindings, mesh, cxx_import)
+     131 xatlas::         (mesh UV atlasing)
+      98 halogen::        (grammar:: — Json parser, schema/tools compilers, Matcher/Vocab/Session)
+      52 halogen_loom::   (THE BRIDGE: read_host_programs, build_genllm_overlay, Module/Plan/Draw/Facts,
+                           edit_rules/site_rules/read_wiring/read_kernel/read_transform, GenllmOverlay)
+      24 loom_grammar::
+       4 NgramIndex::
+       2 main::           (main::$_0 lambdas)
+       1 loom_think::, 1 iree::, 10 amdf::, 9 meshopt::
+
+## Function groups that matter for the port (O87-O91 agenda)
+
+  main                                  -- argv/env parsing; READING SITE of HALOGEN_ENGINE_SOCK
+                                            (xref 0x10cb14 inside main @ 0x10c870; string-xrefs.txt)
+  (anonymous namespace)::Engine::*     -- RPC method surface, one handler per request kind:
+      on_line on_chat on_gen on_img on_recog on_speech on_mesh on_voice_add on_voice_del
+      on_count on_cancel
+      advance deliver finish send refuse stat_emit report_progress
+      load_vocab release_pin mesh_worker_main run_mesh_job recog_transcript_json
+      VoiceReq/SpeechReq/ImgJob request objects (deque-queued, async)
+  loom_serve_model_configuration_load  -- THE CARD LOADER (validates preset-vs-card; xref site of
+                                            "--preset requires a model card; a deployment selects
+                                            model.preset")
+  loom_serve_device_configuration_initialize_from_options -- device-option parsing (--device/--devices)
+  loom_serve_finite_http_{interface,accept,decline,open,cancel,encode,end,reject}
+                                        -- engine-side HTTP service family (imports accept4/listen/
+                                           socket/getsockname/setsockopt -> TCP+UNIX capable)
+  loom_serve_{speech,image,recognition,mesh}_registration_{create,prepare,activate,…}
+                                        -- per-kind service registration lifecycle
+  halogen_loom::read_host_programs(string)      -- host-program (package) intake
+  halogen_loom::build_genllm_overlay(string x4) -- sampler-overlay build; matches loom-build.txt's
+                                                   halogen_genllm_sampler.loom.in artefact
+  halogen::grammar::{json_parse, Json::get, compile_json_object, compile_schema(SchemaOpts),
+                    compile_tools(CallSpec)->ToolsReport, Session::begin/accept/key,
+                    Vocab::build/dfs_}          -- structured-output + strict-tools ENGINE substrate
+  lp_sink(void*,ulong,int const*,float const*,ulong)
+                                        -- logits-probs sink at LOAD/compile stage (xref site of the
+                                           "package exported no logits row" card diagnostic)
+  status_to_http(iree_status_handle_t*) -- IREE-status -> HTTP mapping (error-plane bridge)
+  iree_async_proactor_*                 -- IREE async runtime integration
+
+## Verdict on decompilation necessity (mission allowance)
+
+Every round-3 agenda question resolved to a NAMED FUNCTION or a VERBATIM STRING via nm/strings/
+objdump xrefs alone. Body-level decompilation would add nothing contract-visible that the symbol
+map + message corpus + FE-source readings (loom-integration-notes.txt) do not already pin, for
+the purposes of O87-O91 phase-9 porting. Escalation path (rea snapshot under
+.tmp/vdiff23/r3/rea-snapshot/loom3) stays documented in method.txt.

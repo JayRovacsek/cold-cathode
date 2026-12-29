@@ -1,0 +1,37 @@
+# loom-decompile/string-xrefs.txt -- round-3 string->code localisation (mechanical, one objdump pass)
+
+Method: `strings -t x` offsets are VADDRS in this binary (.rodata identity-mapped: Address==Offset,
+`readelf -S`); single `objdump -d --no-show-raw-insn` pass with awk symbol-tracking attributes each
+reference to its containing function; containment double-pinned by nearest-preceding T/t symbol in
+the sorted nm census. Recipes in method.txt. Raw pass output kept in session history; results below.
+
+| string (file offset = vaddr)                                                | referencing insn | containing function (pinned)                                        | agenda |
+|---------------------------------------------------------------------------|------------------|----------------------------------------------------------------------|--------|
+| HALOGEN_ENGINE_SOCK                          (0x13276ff)                  | 0x10cb14 lea %rdi | `main` (@0x10c870; next T/t symbol downstream is Engine::on_gen)    | O87    |
+| "LOGPROBS / TOPLP: this engine was started without --logprobs (the       | 0x151d50 lea %rsi | `(anonymous namespace)::Engine::on_gen(long, istringstream&,         | O89    |
+|  package's logits export is off)"                          (0x132c802)   |                  | u_char const*, ulong)` (@0x14fe20)                                   |        |
+| "the package exported no logits row (card config llm.logits, or          | 0x160702 lea %rcx | `(anonymous namespace)::lp_sink(void*, ulong, int const*,           | O89    |
+|  LOOM_HALOGEN_LOGITS)"                                       (0x132d390)  |                  | float const*, ulong)` (@0x1606a0) -- LOAD/compile stage             |        |
+| "--preset requires a model card; a deployment selects model.preset"      | 0x25af8f lea %rcx | `loom_serve_model_configuration_load` (@0x25aa10) -- THE CARD       | O89/O90|
+|                                                                            |                  | LOADER                                                               |        |
+
+Supporting observations from the same passes:
+
+1. The HALOGEN_ENGINE_SOCK reference sits in `main`'s startup cluster IMMEDIATELY AFTER the argv
+   token table (--package 0x13276c8, --preset 0x13276d2, usage line 0x132775a, --max-sessions
+   0x1327720, --sampler 0x132772f, --sampler-template 0x1327739): the engine parses the
+   socket path from the ENVIRONMENT at startup, not from a CLI flag. (Contrast: the qwen4a3 engine
+   gained a `--sock PATH` FLAG in the same window -- cli-tokens-added-flash_serve-qwen4a3.txt --
+   so transport selection is per-engine-family inconsistent upstream; recorded, not fixed.)
+2. "logprobs: this engine was started without --logprobs" (second variant, 0x132d001) and
+   "--devices cannot be combined with --device or single-device backing, slab, memory, or idle
+   flags" (0x1330145), "--device is required, or provide --devices=path.json" (0x13301a6),
+   "--device is required; specify a HAL device URI" (0x1330363), "more than one --device= flag
+   was specified…" (0x136769b), "no devices specified; use --list_devices…" (0x13676f2) complete
+   the device-option refusal plane (all in/near main + loom_serve_device_configuration_*).
+3. Engine-side debug/tracing env knobs discovered in strings: FLASH_SERVE_LOOM_IMG_HANG_S,
+   FLASH_SERVE_LOOM_LPDUMP, FLASH_SERVE_LOOM_TRACE (non-HALOGEN namespace -- internal tooling).
+4. FE refusal wordings ("is not supported by the Loom engine", "not_implemented", "one of
+   halogen's models") have ZERO hits in the engine binary: the round-2 conclusion stands --
+   request-time refusals are FE-issued exclusively; the engine issues only the diagnostics
+   catalogued in diagnostics-corpus.txt.
