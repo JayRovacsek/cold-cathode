@@ -71,11 +71,42 @@ const NIAH_VOCABULARY: u32 = 248320;
 /// `draft-vocab` defaults ([RV] usage text + the substituted message of
 /// capture case 127).
 const DV_ADDED_DEFAULT: (u64, u64) = (248044, 248077);
-const DV_VOCAB_DEFAULT: u64 = 248320;
+const DV_VOCAB_DEFAULT: i64 = 248_320;
 /// Required row categories, in the reference's reporting order (the parenthetical
 /// of the refusal names exactly these three [RV] capture case 123; the
 /// multilingual list arithmetic beyond presence stays deferred).
 const DV_REQUIRED_CATEGORIES: [&str; 3] = ["chat-en", "code", "agent"];
+
+/// The seventeen output streams in write order, each with its canonical
+/// per-list requirement (the base-count threshold behind the informational
+/// shortfalls; decoded from the static table at `FUN_0702bc30` + the wave-5
+/// probe ladder, 2026-12-29). The plain `code` category feeds the shared
+/// pool but the `code` stream itself reads `chat-code`.
+const DV_STREAMS: [(&str, u64); 17] = [
+    ("en", 48_049),
+    ("ar", 32_000),
+    ("de", 48_000),
+    ("es", 48_000),
+    ("fr", 48_000),
+    ("hi", 32_000),
+    ("id", 48_000),
+    ("it", 48_000),
+    ("ja", 32_000),
+    ("ko", 48_000),
+    ("pt", 48_000),
+    ("ru", 48_000),
+    ("th", 40_000),
+    ("tr", 48_000),
+    ("vi", 32_000),
+    ("zh", 24_000),
+    ("code", 48_049),
+];
+
+/// Insertion order of the trio groups into the shared pool, ahead of the
+/// chat-en feed — witnessed by the wave-1/5 payload heads (`[10, 8, 9,
+/// 1000, …]` for agent/code/chat-en rows, file order irrelevant: capture
+/// case w2 reverses the file and the payload is byte-identical).
+const DV_GROUP_ORDER: [&str; 3] = ["agent", "code", "chat-en"];
 
 /// Dispatch on `argv[1]` and return the process exit code. `argv` includes
 /// `argv[0]` (the program path as invoked), matching the reference's `argc`/
@@ -582,15 +613,27 @@ impl PairedReport {
             0.0
         };
         let se = (var / n as f64).sqrt();
-        // `se == 0` yields NaN — the captured `t = +nan` / JSON `null`
-        // behaviour for identical arms.
+        // `se` non-positive (zero or any NaN — the IEEE comparisons are false
+        // for both) yields the positive-NaN word constant: the captured
+        // `t = +nan` for identical arms, and every crafted ±inf/NaN arm's
+        // `+nan` t-cell regardless of the mean's own sign ([RV]
+        // `.tmp/tools-parity/ref-captures/ref`, 2026-12-29 parity lane;
+        // decompile confirmation pending — the guard shape is indistinguishable
+        // from plain division on the finite class only).
         let t = if se > 0.0 { mean_diff / se } else { f64::NAN };
+        // The counter law is PLAIN IEEE C comparisons, not a total order:
+        // `d < 0` counts B-better, `else d > 0` counts B-worse, EVERYTHING
+        // ELSE (including both NaN orientations and ±0) is tied [RV nn/pn
+        // captures — the port's former `total_cmp` counted NaN diffs as
+        // better/worse and flipped the direction label].
         let (mut better, mut worse, mut tied) = (0usize, 0usize, 0usize);
         for d in &diffs {
-            match d.total_cmp(&0.0) {
-                std::cmp::Ordering::Less => better += 1,
-                std::cmp::Ordering::Greater => worse += 1,
-                std::cmp::Ordering::Equal => tied += 1,
+            if *d < 0.0 {
+                better += 1;
+            } else if *d > 0.0 {
+                worse += 1;
+            } else {
+                tied += 1;
             }
         }
         let (better_label, worse_label) = if better >= worse {
@@ -602,11 +645,22 @@ impl PairedReport {
         // identical-junk witness prints 1.00000 where sums-of-garbage would
         // be inf/inf ([RV] case 71).
         let ppl_ratio = (mean_b - mean_a).exp();
-        // Quartile buckets: sort positions by A's own NLL ascending, split by
-        // integer division lo = i*n/4 (n=11 → 2/3/3/3; n=10 → 2/3/2/3
-        // [RV] cases 143/150).
+        // Quartile buckets: sort positions by A's own NLL ASCENDING with a C
+        // `(a>b)-(a<b)`-shaped comparator — NaN participates as EQUAL to
+        // everything (partial_cmp's None → Ordering::Equal) and the stable
+        // sort keeps comparator-equal elements in input order [RV: the crafted
+        // ±NaN arms settle their NaN element into bucket Q1 exactly when it
+        // leads the file, mirroring glibc qsort's merge behaviour on this
+        // host]. Split by integer division lo = i*n/4 (n=11 → 2/3/3/3; n=10
+        // → 2/3/2/3 [RV] cases 143/150); EMPTY buckets (k == 0) are
+        // suppressed at RENDER time in both modes, JSON keeping the original
+        // Q numbering ([RV] n2-inf pair: only Q2/Q4 rows/entries appear).
         let mut order: Vec<usize> = (0..n).collect();
-        order.sort_by(|&i, &j| xs[i].total_cmp(&xs[j]));
+        order.sort_by(|&i, &j| {
+            xs[i]
+                .partial_cmp(&xs[j])
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         let quartiles = (0..4)
             .map(|q| {
                 let lo = q * n / 4;
@@ -675,27 +729,27 @@ impl PairedReport {
             out.push_str(&format!("WARNING: {w}\n"));
         }
         out.push_str(&format!(
-            "{:<9}mean NLL {:.5}  PPL {}   ({} tokens)\n",
+            "{:<9}mean NLL {}  PPL {}   ({} tokens)\n",
             self.label_a,
-            self.mean_a,
-            finite_word(self.mean_a.exp()),
+            c_cell(self.mean_a, 5, false),
+            c_cell(self.mean_a.exp(), 4, false),
             self.n
         ));
         out.push_str(&format!(
-            "{:<9}mean NLL {:.5}  PPL {}\n",
+            "{:<9}mean NLL {}  PPL {}\n",
             self.label_b,
-            self.mean_b,
-            finite_word(self.mean_b.exp())
+            c_cell(self.mean_b, 5, false),
+            c_cell(self.mean_b.exp(), 4, false)
         ));
         out.push_str(&format!(
-            "paired {}-{}: mean {:+.5} nats  t = {}  95% CI [{:+.5}, {:+.5}]  PPL ratio {:.5}  {} better on {} / worse on {} / tied {}\n",
+            "paired {}-{}: mean {} nats  t = {}  95% CI [{}, {}]  PPL ratio {}  {} better on {} / worse on {} / tied {}\n",
             self.better_label,
             self.worse_label,
-            self.mean_diff,
-            t_inline(self.t),
-            self.ci_lo,
-            self.ci_hi,
-            self.ppl_ratio,
+            c_cell(self.mean_diff, 5, true),
+            c_cell(self.t, 2, true),
+            c_cell(self.ci_lo, 5, true),
+            c_cell(self.ci_hi, 5, true),
+            c_cell(self.ppl_ratio, 5, false),
             self.better_label,
             self.better,
             self.worse,
@@ -705,76 +759,97 @@ impl PairedReport {
         // multi-band segmentation rule is deferred depth. Band t matches the
         // global paired t on every witness (local-vs-global indistinguishable
         // at one band — noted in the spec). Every numeric cell is separated
-        // by a literal triple space; widths only pad narrow values.
-        out.push_str("  band             n   A NLL   B NLL   paired diff      t\n");
+        // by a literal triple space; widths only pad narrow values. The
+        // header's NLL columns interpolate the LABELS, not hard-coded A/B
+        // ([RV] labels-custom probe: `  band             n   ALPHA NLL   BETA
+        // NLL   paired diff      t`).
         out.push_str(&format!(
-            "  [{lo:>6},{hi:>6}) {n:>6}   {a:.4}   {b:.4}   {d:+.5}   {t}\n",
+            "  band             n   {} NLL   {} NLL   paired diff      t\n",
+            self.label_a, self.label_b
+        ));
+        out.push_str(&format!(
+            "  [{lo:>6},{hi:>6}) {n:>6}   {}   {}   {}   {}\n",
+            c_cell(self.mean_a, 4, false),
+            c_cell(self.mean_b, 4, false),
+            c_cell(self.mean_diff, 5, true),
+            c_cell(self.t, 2, true),
             lo = 0usize,
             hi = self.n,
             n = self.n,
-            a = self.mean_a,
-            b = self.mean_b,
-            d = self.mean_diff,
-            t = t_inline(self.t),
         ));
-        out.push_str("  NLL quartile (by A's own NLL; regression to the mean puts a small spurious\n   gain in the high quartiles, measured at 0.002 nats t 6 on arms that are identical)\n");
-        out.push_str("  NLL quartile      n   A NLL   B NLL     diff        t\n");
+        // The quartile paragraph is a fixed two-line literal whose first line
+        // interpolates A's label ([RV] labels-custom: `by ALPHA's own NLL`).
+        out.push_str(&format!(
+            "  NLL quartile (by {}'s own NLL; regression to the mean puts a small spurious\n   gain in the high quartiles, measured at 0.002 nats t 6 on arms that are identical)\n",
+            self.label_a
+        ));
+        out.push_str(&format!(
+            "  NLL quartile      n   {} NLL   {} NLL     diff        t\n",
+            self.label_a, self.label_b
+        ));
         for (q, (count, a_mean, b_mean, diff, tq)) in self.quartiles.iter().enumerate() {
+            // Zero-count buckets are suppressed entirely (reference law [RV] —
+            // both modes; the JSON branch below keeps the original Q index).
+            if *count == 0 {
+                continue;
+            }
             out.push_str(&format!(
-                "  {label:<21}{count}   {a:.4}   {b:.4}   {d:+.5}   {t}\n",
+                "  {label:<21}{count}   {}   {}   {}   {}\n",
+                c_cell(*a_mean, 4, false),
+                c_cell(*b_mean, 4, false),
+                c_cell(*diff, 5, true),
+                c_cell(*tq, 2, true),
                 label = format!("Q{}", q + 1),
                 count = count,
-                a = a_mean,
-                b = b_mean,
-                d = diff,
-                t = t_inline(*tq),
             ));
         }
         out
     }
 
     fn render_json(&self) -> String {
-        let arm_json = |label: &str, mean: f64| {
-            let ppl = mean.exp();
-            let ppl_field = if ppl.is_finite() {
-                fmt_g(ppl)
-            } else {
-                "null".to_string()
-            };
-            format!(
-                "{{\"label\":\"{label}\",\"n\":{},\"mean_nll\":{},\"ppl\":{}}}",
-                self.n,
-                fmt_g(mean),
-                ppl_field
-            )
-        };
-        let null_num = |v: f64| {
+        // The JSON serialisation law ([RV] captures 71/72/144/151 + the
+        // crafted-arm probes): EVERY numeric field serialises through the
+        // %.17g-style formatter when finite and as the bare word `null`
+        // otherwise — means, PPLs, diffs, se/t, both CI ends, the ratio and
+        // every band/quartile cell alike. The quartile ARRAY drops
+        // zero-count buckets exactly like the prose (original Q numbering
+        // preserved on the survivors).
+        let jnum = |v: f64| {
             if v.is_finite() {
                 fmt_g(v)
             } else {
                 "null".to_string()
             }
         };
+        let arm_json = |label: &str, mean: f64| {
+            format!(
+                "{{\"label\":\"{label}\",\"n\":{},\"mean_nll\":{},\"ppl\":{}}}",
+                self.n,
+                jnum(mean),
+                jnum(mean.exp())
+            )
+        };
         let bands = format!(
             "{{\"n\":{},\"a_nll\":{},\"b_nll\":{},\"diff\":{},\"t\":{},\"lo\":0,\"hi\":{}}}",
             self.n,
-            fmt_g(self.mean_a),
-            fmt_g(self.mean_b),
-            fmt_g(self.mean_diff),
-            null_num(self.t),
+            jnum(self.mean_a),
+            jnum(self.mean_b),
+            jnum(self.mean_diff),
+            jnum(self.t),
             self.n,
         );
         let quartiles: Vec<String> = self
             .quartiles
             .iter()
             .enumerate()
+            .filter(|(_, (count, ..))| *count != 0)
             .map(|(q, (count, a_mean, b_mean, diff, tq))| {
                 format!(
                     "{{\"n\":{count},\"a_nll\":{},\"b_nll\":{},\"diff\":{},\"t\":{},\"q\":{}}}",
-                    fmt_g(*a_mean),
-                    fmt_g(*b_mean),
-                    fmt_g(*diff),
-                    null_num(*tq),
+                    jnum(*a_mean),
+                    jnum(*b_mean),
+                    jnum(*diff),
+                    jnum(*tq),
                     q + 1
                 )
             })
@@ -792,12 +867,12 @@ impl PairedReport {
             arm_json(&self.label_a, self.mean_a),
             arm_json(&self.label_b, self.mean_b),
             self.n,
-            fmt_g(self.mean_diff),
-            fmt_g(self.se),
-            null_num(self.t),
-            fmt_g(self.ci_lo),
-            fmt_g(self.ci_hi),
-            fmt_g(self.ppl_ratio),
+            jnum(self.mean_diff),
+            jnum(self.se),
+            jnum(self.t),
+            jnum(self.ci_lo),
+            jnum(self.ci_hi),
+            jnum(self.ppl_ratio),
             self.better,
             self.worse,
             self.tied,
@@ -807,40 +882,29 @@ impl PairedReport {
     }
 }
 
-/// `%.4f`-style rendering that prints C words for non-finite values.
-fn finite_word(v: f64) -> String {
-    if v.is_nan() {
-        "nan".to_string()
-    } else if v.is_infinite() {
+/// The C `printf` cell emulation every paired numeric field renders through
+/// ([RV] captures + the 2026-12-29 parity lane's crafted ±inf/NaN arms,
+/// `.tmp/tools-parity/ref-captures/ref/`): finite values print plainly with
+/// the field's precision and optional `+` sign; non-finite values print the
+/// glibc WORDS — `nan`/`inf` unsigned, `-nan`/`-inf` whenever the value's
+/// SIGN BIT is set (a negative NaN really prints `-nan`), and a `+`-flagged
+/// field prepends `+` to a sign-bit-clear non-finite (`+nan`, `+inf`).
+/// Width/alignment are the caller's business (column overflow eats no
+/// separator — the wide `-281474976710656.00000` diff cell proves it).
+fn c_cell(v: f64, places: usize, plus: bool) -> String {
+    if v.is_nan() || v.is_infinite() {
+        let word = if v.is_nan() { "nan" } else { "inf" };
         if v.is_sign_negative() {
-            "-inf".to_string()
+            format!("-{word}")
+        } else if plus {
+            format!("+{word}")
         } else {
-            "inf".to_string()
+            word.to_string()
         }
+    } else if plus {
+        format!("{v:+.places$}")
     } else {
-        format!("{v:.4}")
-    }
-}
-
-/// A signed `%+.2f`-style inline field for table/summary tails: finite
-/// values print plainly; non-finite values print `+nan`/`-nan`/`+inf`/`-inf`
-/// (glibc keeps the sign on NaN — captured as `t = +nan`).
-fn t_inline(t: f64) -> String {
-    if t.is_finite() {
-        format!("{t:+.2}")
-    } else {
-        signed_word(t, 2)
-    }
-}
-
-/// C `printf`-style signed word for non-finite values (`%+` flag keeps the
-/// sign on NaN in glibc — captured as `t = +nan`).
-fn signed_word(v: f64, _places: usize) -> String {
-    let sign = if v.is_sign_negative() { '-' } else { '+' };
-    if v.is_nan() {
-        format!("{sign}nan")
-    } else {
-        format!("{sign}inf")
+        format!("{v:.places$}")
     }
 }
 
@@ -1202,177 +1266,971 @@ fn calibrate(argv: &[String]) -> i32 {
 // ===========================================================================
 
 /// `draft-vocab OUT.lists ROWS.jsonl... [--vocab-id N] [--added FIRST:END]
-/// [--vocab V]` — the gate order ([RV] cases 105–109, 123–128): presence of
-/// OUT + ≥1 rows file; `--added` syntax (`FIRST:END`, both integers — junk
-/// refuses to the usage block); the effective added range vs the effective
-/// vocabulary (defaults 248044:248077 / 248320 — the refusal message prints
-/// the *substituted* pair); then each rows file in order: open failure →
-/// `draft-vocab: cannot open <path>` (exit **1**), line-wise structural
-/// parse (`expected a string` / `a row needs "cat" and "ids"`, 1-based line
-/// numbers), then required-category presence (`chat-en` first). The
-/// multilingual list/vocab arithmetic below that point is deferred depth
-/// (the port stops silently at exit 1, matching the observed refusal class).
+/// [--vocab V]` — full behavioural port of the 0.22.3 handler
+/// (`FUN_0702bc30`, Ghidra snapshot `ht-analysis.snapshot`; evidence
+/// `docs/analysis/evidence/halogen-tools/draft-vocab/`). Pipeline order, all
+/// [RV]-proved by the wave-5 ladder (`.tmp/tools-parity/dv5-manifest.tsv`,
+/// 46 cases; reference captures in `.tmp/tools-parity/ref-captures/dv5ref/`):
+///
+/// 1. Argument scan — `-h`/`--help`/no positionals → usage, rc 2; an unknown
+///    `--word` **or a value flag starved of its value word** (e.g. a dangling
+///    `--added`) → `draft-vocab: unknown option X` + usage, rc 2
+///    (captured cases w29/w30). The first positional is OUT, the rest are
+///    rows files.
+/// 2. Numeric options parse with C-`strto LL` prefix semantics (junk suffix
+///    discarded: `--vocab 12x34` → 12; `--vocab-id x` → 0; w40/w41). The
+///    `--added` pair defaults to 248044:248077 and is admitted **iff
+///    `(u64)lo < (u64)hi && (u64)hi <= (u64)vocab`** — so zero-width ranges
+///    (w8), reversed ranges (w34) and negatives (w42/w43) all refuse, while
+///    a substituted pair echoes the *parsed* integers (`abc:def` prints
+///    `0:0`, w10). Refusal → `draft-vocab: --added A:B is outside the
+///    vocabulary`, rc 2.
+/// 3. Per rows file, in argument order: unreadable → `cannot open P`, rc 1;
+///    first two bytes `1f 8b` → `P is gzip: gunzip it first`, rc 1 (w27 —
+///    file-level, before any line of that file is parsed). Lines are physical
+///    `\n`-split; interior blank lines are skipped without consuming a line
+///    number slot of consequence (w35 — their sha equals the no-blank twin).
+///    Per line the scanner emits, on the first defect: `a line is not a JSON
+///    object` (top level not `{`; w16/w37), `expected a string` (structural
+///    break — missing colon, trailing comma, non-string `cat`; w21/numcat),
+///    `a row needs "cat" and "ids"` (w18), `"ids" is not an array` (scalar/
+///    null/object `ids`; w17/t5/w20), `"ids" holds a non-integer` (string/
+///    object/bool/null elements; t2/w36/w45) or `bad "ids" array` (float-
+///    shaped elements — `1000.5`, `1e3`; t1/w19 — plus interior whitespace
+///    or a trailing sign: `[10 11]`, `[10+]`; review battery). Comma GAPS
+///    inside `ids` (`[10,]`, `[,10]`, `[,,10]`) are `"ids" holds a non-
+///    integer`; space/TAB/CR around a segment trims inertly. All messages carry
+///    `draft-vocab: P line N: ` and exit 1. Duplicate `cat` keys within one
+///    object are **last-wins** (w22: `{"cat":"agent","cat":"code",…}`
+///    registers `code`).
+/// 4. Row-id range walk *after* the whole array is structurally validated
+///    (w44 — a line with both an out-of-range int and a string element
+///    reports the string class): each element must satisfy
+///    `value < effective --vocab` (w39a/w39b prove the bound is the
+///    substituted vocab, not a fixed 248320; 248319 passes, 260000 refuses
+///    under the default). Violations print the value through a signed 32-bit
+///    reinterpretation — `4294967295` renders `-1` (w24), i64-max also
+///    `-1` (w25), `0x80000000` renders `-2147483648` — and abort with
+///    `id N outside the vocabulary`, rc 1, before any warning or the trio
+///    check.
+/// 5. Trio presence (declaration order chat-en, code, agent; *key presence
+///    only* — empty id lists still pass, t4): first miss →
+///    `no rows of category C (the base needs chat-en, code and agent)`,
+///    rc 1 (w14/w15/w22).
+/// 6. Stream loop in `DV_STREAMS` order. For each stream, first an
+///    informational shortfall when the shared pool is thin —
+///    `list L: the base holds N ids, fewer than its R` — then, only if the
+///    stream's own `chat-L` category never appeared, the fatal
+///    `no rows of category chat-L (list L)`, rc 1 (w13: the fr warning
+///    prints *before* the fr fatality; p8-era captures agree). The shared
+///    pool is a TWO-PHASE structure ([RV] 2026-12-29 review battery):
+///    phase one seeds an insertion-ordered set from the added run, then the
+///    trio groups in `DV_GROUP_ORDER` (agent, code, chat-en) with global
+///    first-wins dedup, so added ids colliding with trio members *delete*
+///    the trio copies from the base count (w9: base drops 5→3, summary
+///    `base_rows` follows). That membership then FREEZES: each stream block
+///    appends every member absent from the frozen base WITHOUT cross-stream
+///    dedup — ids shared between language streams keep their multiplicity
+///    in the payload (the shipped 795 612 B production asset is repeat-heavy
+///    for exactly this reason; a twelve-language shared-id probe appends
+///    twelve words and lifts the matching `extra_rows` counters).
+/// 7. Writer, once the loop survives: `HGDVOC1\0` header — version 2 iff
+///    `--vocab-id != 0` (w4–w6: 0→v1/vid0, 1→v2/vid1, 7→v2/vid7), vocab as
+///    u32, `npool` = total payload words (added + pool + deltas), 17 streams,
+///    vocab_id, reserved 0 — then the payload words, then a 17×32-byte
+///    trailing index (name NUL-padded to 16, `a`, `b`, `c`, `d`=0). Per
+///    entry: `a` = the stream's declared capacity — `R + added_n` when its
+///    shortfall never fired, else `added_n + base_seen` (w1/w31/w33/t4 all
+///    obey); `b`,`c` = the payload-word offset and length of *that stream's
+///    newly inserted* members, collapsing to `0,0` whenever the stream added
+///    nothing (p15-full: every non-trio stream reports 0/0). Summary JSON on
+///    stdout (exact key order, trailing newline): `file` echoed verbatim as
+///    given, sha256/bytes of the written file, the header scalars, `npool`,
+///    `base_seen`, `rows_in` = Σ id tokens seen (w1: 19 lines → 21 tokens),
+///    `dump_rows` = lines parsed (w35: blanks excluded), and per-list
+///    `{rows: a+c, base_rows: a, extra_rows: c}` (w33: de 48033/48033+1
+///    delta inside the *satisfied* regime). Unwritable OUT → after all
+///    warnings, `cannot write OUT` with the path as given, rc 1, no stdout
+///    (w38). Deep corners left unprobed and therefore undocumented rather
+///    than guessed: CRLF line tails, `--added` without a colon, absurdly
+///    wide added ranges (the reference materialises them too), values
+///    beyond 2^64 in `ids`, truncated structural ends (an unterminated
+///    `ids` array — the reference's own class was seen once and is not
+///    generalised), and extreme vocabulary magnitudes: once list-building
+///    is actually reached the reference dies of `std::bad_alloc` for vocab
+///    ≥ 2³¹ (observed 2026-12-29 under a 3 GB cap — the earlier fast probes
+///    never cleared the trio gate), where the port completes promptly.
+///    Documented, not mirrored.
 fn draft_vocab(argv: &[String]) -> i32 {
-    let scanned = scan_flags(argv, 2);
-    let rows_files: Vec<String> = scanned.positionals.iter().skip(1).cloned().collect();
-    if scanned.positionals.is_empty() || rows_files.is_empty() {
-        return usage(USAGE_DRAFT_VOCAB);
-    }
-    // `--added FIRST:END` syntax gate.
-    let added_pair: Option<(u64, u64)> = match &scanned.added {
-        None => None,
-        Some(raw) => {
-            let Some((lo, hi)) = raw.split_once(':') else {
-                return usage(USAGE_DRAFT_VOCAB);
-            };
-            let lo_parsed = parse_uint(lo);
-            let hi_parsed = parse_uint(hi);
-            if lo_parsed.is_none() || hi_parsed.is_none() {
-                return usage(USAGE_DRAFT_VOCAB);
+    match draft_vocab_plan(argv) {
+        Ok((notes, built)) => {
+            for note in &notes {
+                dv_emit_line(note);
             }
-            Some((lo_parsed.expect("parsed"), hi_parsed.expect("parsed")))
+            let blob = dv_encode(&built);
+            match std::fs::write(&built.out, &blob) {
+                Ok(()) => {
+                    println!(
+                        "{}",
+                        dv_summary(&built, &hgn::sha256_hex(&blob), blob.len())
+                    );
+                    0
+                }
+                Err(_) => {
+                    eprintln!("draft-vocab: cannot write {}", built.out);
+                    1
+                }
+            }
+        }
+        Err(fail) => {
+            for line in &fail.lines {
+                dv_emit_line(line);
+            }
+            fail.rc
+        }
+    }
+}
+
+/// The usage constant already carries its trailing newline; blanket `eprintln!`
+/// would double it (the reference's `fwrite` does not — w29/w30 byte capture).
+fn dv_emit_line(line: &str) {
+    if line.ends_with('\n') {
+        eprint!("{line}");
+    } else {
+        eprintln!("{line}");
+    }
+}
+
+/// Terminal refusal of the draft-vocab pipeline: stderr lines (usage block
+/// included when `usage` demands it) plus the exit code.
+#[derive(Debug)]
+struct DvFail {
+    lines: Vec<String>,
+    rc: i32,
+}
+
+fn dv_usage(rc: i32) -> DvFail {
+    DvFail {
+        lines: vec![USAGE_DRAFT_VOCAB.to_string()],
+        rc,
+    }
+}
+
+fn dv_msg(text: impl Into<String>, rc: i32) -> DvFail {
+    DvFail {
+        lines: vec![text.into()],
+        rc,
+    }
+}
+
+/// C `strtoll` prefix emulation: optional whitespace, optional sign, digits;
+/// stops at the first non-digit (junk suffix discarded — w40/w41); no digits
+/// at all → 0. Clamped at the i64 extremes on overflow.
+fn c_parse_ll(text: &str) -> i64 {
+    let bytes = text.as_bytes();
+    let mut pos = 0;
+    while matches!(
+        bytes.get(pos),
+        Some(b' ') | Some(b'\t') | Some(b'\n') | Some(b'\r')
+    ) {
+        pos += 1;
+    }
+    let mut negative = false;
+    if matches!(bytes.get(pos), Some(b'-') | Some(b'+')) {
+        negative = bytes[pos] == b'-';
+        pos += 1;
+    }
+    let mut acc: i64 = 0;
+    while let Some(b) = bytes.get(pos) {
+        if !b.is_ascii_digit() {
+            break;
+        }
+        let digit = i64::from(b - b'0');
+        acc = match acc.checked_mul(10).and_then(|v| v.checked_add(digit)) {
+            Some(v) => v,
+            None => return if negative { i64::MIN } else { i64::MAX },
+        };
+        pos += 1;
+    }
+    if negative {
+        -acc
+    } else {
+        acc
+    }
+}
+
+/// A physical-line rows parse: either a defect class or a validated row
+/// (`cat` + range-checked member values, wrapped two's-complement for the
+/// signed-render corner).
+enum DvLine {
+    Err(DvRowErr),
+    Ok { cat: String, elems: Vec<u64> },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DvRowErr {
+    NotObject,
+    ExpectedString,
+    NeedsKeys,
+    IdsNotArray,
+    NonInteger,
+    BadNumbers,
+}
+
+/// Shape of a JSON value as seen by the rows scanner.
+enum DvValueKind {
+    Str,
+    Arr,
+    Obj,
+    Scalar,
+}
+
+/// Tokenise one JSONL rows line. Deliberately hand-rolled (string-, nesting-
+/// and escape-aware) rather than the previous prefix-scan: the reference
+/// classifies `{"cat":"a,b"}`-style embedded punctuation as data, and the
+/// wave-5 ladder exercises objects/arrays inside `ids`.
+fn scan_dv_line(bytes: &[u8]) -> DvLine {
+    let ws = |p: &mut usize| {
+        while matches!(
+            bytes.get(*p),
+            Some(b' ') | Some(b'\t') | Some(b'\r') | Some(b'\n')
+        ) {
+            *p += 1;
         }
     };
-    let vocab: u64 = scanned
-        .vocab
-        .as_deref()
-        .and_then(parse_uint)
-        .unwrap_or(DV_VOCAB_DEFAULT);
-    let (added_lo, added_hi) = added_pair.unwrap_or(DV_ADDED_DEFAULT);
-    if added_hi > vocab {
-        eprintln!("draft-vocab: --added {added_lo}:{added_hi} is outside the vocabulary");
-        return 2;
+    // Skip a JSON string literal at `p` (assumes the opening quote); returns
+    // the inner span or None on an unterminated literal.
+    let string_span = |p: &mut usize| -> Option<(usize, usize)> {
+        debug_assert_eq!(bytes.get(*p), Some(&b'"'));
+        *p += 1;
+        let start = *p;
+        loop {
+            match bytes.get(*p) {
+                None => return None,
+                Some(b'"') => {
+                    let inner = (start, *p);
+                    *p += 1;
+                    return Some(inner);
+                }
+                Some(b'\\') => *p += 2,
+                _ => *p += 1,
+            }
+        }
+    };
+    // Skip any JSON value at `p`; returns the shape plus the meaningful span
+    // (strings/arrays: inner, between delimiters; objects/scalars: whole).
+    let value_span = |p: &mut usize| -> Option<(DvValueKind, (usize, usize))> {
+        match bytes.get(*p) {
+            Some(b'"') => string_span(p).map(|inner| (DvValueKind::Str, inner)),
+            Some(b'[') => {
+                *p += 1;
+                let start = *p;
+                let mut depth = 1usize;
+                while let Some(b) = bytes.get(*p) {
+                    match b {
+                        b'"' => {
+                            string_span(p)?;
+                            continue;
+                        }
+                        b'[' | b'{' => depth += 1,
+                        b']' | b'}' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                let inner = (start, *p);
+                                *p += 1;
+                                return Some((DvValueKind::Arr, inner));
+                            }
+                        }
+                        _ => {}
+                    }
+                    *p += 1;
+                }
+                None
+            }
+            Some(b'{') => {
+                let start = *p;
+                let mut depth = 0usize;
+                while let Some(b) = bytes.get(*p) {
+                    match b {
+                        b'"' => {
+                            string_span(p)?;
+                            continue;
+                        }
+                        b'{' => depth += 1,
+                        b'}' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                let inner = (start, *p + 1);
+                                *p += 1;
+                                return Some((DvValueKind::Obj, inner));
+                            }
+                        }
+                        _ => {}
+                    }
+                    *p += 1;
+                }
+                None
+            }
+            _ => {
+                // Bare scalar (number/true/false/null): consume until a
+                // structural terminator.
+                let start = *p;
+                while !matches!(
+                    bytes.get(*p),
+                    None | Some(b',')
+                        | Some(b'}')
+                        | Some(b']')
+                        | Some(b' ')
+                        | Some(b'\t')
+                        | Some(b'\r')
+                        | Some(b'\n')
+                ) {
+                    *p += 1;
+                }
+                if *p == start {
+                    None
+                } else {
+                    Some((DvValueKind::Scalar, (start, *p)))
+                }
+            }
+        }
+    };
+
+    let mut pos = 0usize;
+    ws(&mut pos);
+    if bytes.get(pos) != Some(&b'{') {
+        return DvLine::Err(DvRowErr::NotObject);
     }
-    // Rows parse + category presence.
-    let mut categories: Vec<String> = Vec::new();
-    for path in &rows_files {
-        let Ok(bytes) = std::fs::read(path) else {
-            eprintln!("draft-vocab: cannot open {path}");
-            return 1;
+    pos += 1;
+    let mut cat: Option<Option<String>> = None; // outer: key seen; inner: string value
+    let mut ids: Option<Option<(usize, usize)>> = None; // outer: key seen; inner: array span
+                                                        // `pending_comma` marks a delimiter just eaten: a `}` right after a comma
+                                                        // is a trailing comma, which the reference rejects (w21).
+    let mut pending_comma = false;
+    loop {
+        ws(&mut pos);
+        match bytes.get(pos) {
+            // A `}` here is only legal when no comma was just eaten
+            // (trailing comma → structural break, w21); the flag is
+            // overwritten by the next delimiter or irrelevant.
+            Some(b'}') if !pending_comma => break,
+            Some(b'"') => {}
+            _ => return DvLine::Err(DvRowErr::ExpectedString),
+        }
+        let key = match string_span(&mut pos) {
+            Some((s, e)) => String::from_utf8_lossy(&bytes[s..e]).into_owned(),
+            None => return DvLine::Err(DvRowErr::ExpectedString),
         };
-        for (number, line) in split_manifest_lines(&bytes).into_iter().enumerate() {
-            match scan_json_row(&line) {
-                RowScan::BadKind => {
-                    eprintln!("draft-vocab: {path} line {}: expected a string", number + 1);
-                    return 1;
+        ws(&mut pos);
+        if bytes.get(pos) != Some(&b':') {
+            return DvLine::Err(DvRowErr::ExpectedString);
+        }
+        pos += 1;
+        ws(&mut pos);
+        let (kind, span) = match value_span(&mut pos) {
+            Some(v) => v,
+            None => return DvLine::Err(DvRowErr::ExpectedString),
+        };
+        match key.as_str() {
+            // Last-wins on duplicate keys (w22); a non-string `cat` marks the
+            // key seen-but-unusable (numcat class).
+            "cat" => {
+                cat = Some(match kind {
+                    DvValueKind::Str => {
+                        Some(String::from_utf8_lossy(&bytes[span.0..span.1]).into_owned())
+                    }
+                    _ => None,
+                })
+            }
+            "ids" => ids = Some(matches!(kind, DvValueKind::Arr).then_some(span)),
+            _ => {}
+        }
+        ws(&mut pos);
+        match bytes.get(pos) {
+            Some(b',') => {
+                pos += 1;
+                pending_comma = true;
+            }
+            Some(b'}') => break,
+            _ => return DvLine::Err(DvRowErr::ExpectedString),
+        }
+    }
+    let (Some(cat), Some(ids)) = (cat, ids) else {
+        return DvLine::Err(DvRowErr::NeedsKeys);
+    };
+    let Some(cat_value) = cat else {
+        return DvLine::Err(DvRowErr::ExpectedString);
+    };
+    let Some(ids_span) = ids else {
+        return DvLine::Err(DvRowErr::IdsNotArray);
+    };
+    // Split the array contents on TOP-LEVEL commas (string-aware), STRICTLY:
+    // the reference rejects comma gaps rather than collapsing them —
+    // `[10,]`, `[,10]` and `[,,10]` all report `"ids" holds a non-integer`
+    // ([RV] 2026-12-29 review battery, ref-exact). Whitespace inside a
+    // segment is junk too (`[10 11]`, `[1\t0]`, `[10+]` → `bad "ids"
+    // array`), while space/CR around a segment trims inertly
+    // (`[ 10 ,\r20 ]` admits both members [RV]). A span carrying NO top-
+    // level comma collapses to the zero-member form when it trims empty
+    // (`[]` / `[ ]` → the t4 law); every other single-segment shape
+    // classifies as one element.
+    let mut elems = Vec::new();
+    let (s0, e0) = ids_span;
+    if !dv_array_has_top_comma(bytes, s0, e0) {
+        let (ts, te) = dv_trim_ws(bytes, s0, e0);
+        if ts < te {
+            match classify_elem(&bytes[ts..te]) {
+                ElemClass::Number(v) => elems.push(v),
+                ElemClass::BadNumbers => return DvLine::Err(DvRowErr::BadNumbers),
+                ElemClass::NonInteger => return DvLine::Err(DvRowErr::NonInteger),
+            }
+        }
+        return DvLine::Ok {
+            cat: cat_value,
+            elems,
+        };
+    }
+    // Strict comma-separated walk: segment bounds are the raw spans between
+    // top-level commas; an empty (whitespace-only) segment is a gap.
+    let mut seg_start = s0;
+    let mut i = s0;
+    let mut depth = 0i32;
+    loop {
+        if i >= e0 {
+            match dv_classify_segment(bytes, seg_start, e0) {
+                DvSeg::Num(v) => elems.push(v),
+                DvSeg::Bad => return DvLine::Err(DvRowErr::BadNumbers),
+                DvSeg::NonInt => return DvLine::Err(DvRowErr::NonInteger),
+                DvSeg::Gap => return DvLine::Err(DvRowErr::NonInteger),
+            }
+            break;
+        }
+        match bytes[i] {
+            b'"' => match find_string_end(bytes, i) {
+                Some(close) => i = close + 1,
+                None => return DvLine::Err(DvRowErr::ExpectedString),
+            },
+            b'[' | b'{' => {
+                depth += 1;
+                i += 1;
+            }
+            b']' | b'}' => {
+                if depth == 0 {
+                    match dv_classify_segment(bytes, seg_start, i) {
+                        DvSeg::Num(v) => elems.push(v),
+                        DvSeg::Bad => return DvLine::Err(DvRowErr::BadNumbers),
+                        DvSeg::NonInt => return DvLine::Err(DvRowErr::NonInteger),
+                        DvSeg::Gap => return DvLine::Err(DvRowErr::NonInteger),
+                    }
+                    break;
                 }
-                RowScan::IncompleteKeys => {
-                    eprintln!(
-                        "draft-vocab: {path} line {}: a row needs \"cat\" and \"ids\"",
-                        number + 1
-                    );
-                    return 1;
+                depth -= 1;
+                i += 1;
+            }
+            b',' if depth == 0 => {
+                match dv_classify_segment(bytes, seg_start, i) {
+                    DvSeg::Num(v) => elems.push(v),
+                    DvSeg::Bad => return DvLine::Err(DvRowErr::BadNumbers),
+                    DvSeg::NonInt => return DvLine::Err(DvRowErr::NonInteger),
+                    DvSeg::Gap => return DvLine::Err(DvRowErr::NonInteger),
                 }
-                RowScan::Cat(cat) => categories.push(cat),
+                seg_start = i + 1;
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+    DvLine::Ok {
+        cat: cat_value,
+        elems,
+    }
+}
+
+/// Outcome of classifying one strict `ids` segment (already comma-delimited).
+enum DvSeg {
+    Num(u64),
+    Bad,
+    NonInt,
+    /// Whitespace-only segment — a comma gap the reference refuses.
+    Gap,
+}
+
+fn dv_classify_segment(bytes: &[u8], s: usize, e: usize) -> DvSeg {
+    let (ts, te) = dv_trim_ws(bytes, s, e);
+    if ts == te {
+        return DvSeg::Gap;
+    }
+    match classify_elem(&bytes[ts..te]) {
+        ElemClass::Number(v) => DvSeg::Num(v),
+        ElemClass::BadNumbers => DvSeg::Bad,
+        ElemClass::NonInteger => DvSeg::NonInt,
+    }
+}
+
+/// True when the span holds at least one top-level (depth-zero) comma.
+fn dv_array_has_top_comma(bytes: &[u8], s: usize, e: usize) -> bool {
+    let mut i = s;
+    let mut depth = 0i32;
+    while i < e {
+        match bytes[i] {
+            b'"' => match find_string_end(bytes, i) {
+                Some(close) => i = close + 1,
+                None => return false,
+            },
+            b'[' | b'{' => {
+                depth += 1;
+                i += 1;
+            }
+            b']' | b'}' => {
+                if depth == 0 {
+                    return false;
+                }
+                depth -= 1;
+                i += 1;
+            }
+            b',' if depth == 0 => return true,
+            _ => i += 1,
+        }
+    }
+    false
+}
+
+/// Trim inert surrounders (space, TAB, CR — never NL: physical line splitting
+/// keeps newlines out of spans, and a stray NL is junk to the reference).
+fn dv_trim_ws(bytes: &[u8], s: usize, e: usize) -> (usize, usize) {
+    let inert = |b: u8| matches!(b, b' ' | b'\t' | b'\r');
+    let mut a = s;
+    while a < e && inert(bytes[a]) {
+        a += 1;
+    }
+    let mut z = e;
+    while z > a && inert(bytes[z - 1]) {
+        z -= 1;
+    }
+    (a, z)
+}
+
+fn find_string_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut p = start + 1;
+    while let Some(b) = bytes.get(p) {
+        match b {
+            b'"' => return Some(p),
+            b'\\' => p += 2,
+            _ => p += 1,
+        }
+    }
+    None
+}
+
+enum ElemClass {
+    Number(u64),
+    BadNumbers,
+    NonInteger,
+}
+
+/// Classify one `ids` element: digits (optional sign) → number folded through
+/// the reference's 32-bit funnel — literals above `i64::MAX` become the
+/// `u64::MAX` sentinel (ERANGE; w25's 19-digit witness and the 2^63/
+/// ULLONG_MAX−1 probes all render `-1`), everything else keeps exact value —
+/// then the low 32 bits drive membership, the range gate and the signed
+/// render (2^32 and 2^40 are *admitted* as id 0; 5×10⁹ refuses as its
+/// low32 705032704). Numeric-looking punctuation (`.`/`e`/`E`), interior
+/// whitespace (space/TAB/CR/NL) and trailing signs → `bad "ids" array`;
+/// anything else non-numeric (quoted, braced, bracketed, true/false/null,
+/// empty after trimming) → non-integer.
+fn classify_elem(tok: &[u8]) -> ElemClass {
+    // Shape guard FIRST: a leading letter/quote/brace/bracket is never
+    // number-shaped (true/false/null, quoted text, nested structures) —
+    // checked before the widening below so 'e' inside `false` cannot trip
+    // the float rule.
+    if let Some(first) = tok.first() {
+        if first.is_ascii_alphabetic() || matches!(first, b'"' | b'{' | b'[' | b'\'') {
+            return ElemClass::NonInteger;
+        }
+    }
+    let mut p = 0;
+    let mut negative = false;
+    if matches!(tok.first(), Some(b'-') | Some(b'+')) {
+        negative = tok[0] == b'-';
+        p = 1;
+    }
+    if p == tok.len() {
+        return ElemClass::NonInteger;
+    }
+    let mut acc: u128 = 0;
+    let mut digits = 0;
+    let mut suspicious = false;
+    while p < tok.len() {
+        let b = tok[p];
+        if b.is_ascii_digit() {
+            digits += 1;
+            acc = acc.saturating_mul(10).saturating_add(u128::from(b - b'0'));
+        } else if matches!(b, b'.' | b'e' | b'E') {
+            suspicious = true;
+        } else if matches!(b, b' ' | b'\t' | b'\r' | b'\n' | b'+' | b'-') {
+            // Whitespace or a trailing sign INSIDE a number-shaped segment is
+            // the reference's `bad "ids" array` junk class ([RV] `[10 11]`,
+            // `[1\t0]`, `[10+]`, 2026-12-29 review battery).
+            return ElemClass::BadNumbers;
+        } else {
+            return ElemClass::NonInteger;
+        }
+        p += 1;
+    }
+    if digits == 0 {
+        return if suspicious {
+            ElemClass::BadNumbers
+        } else {
+            ElemClass::NonInteger
+        };
+    }
+    if suspicious {
+        return ElemClass::BadNumbers;
+    }
+    let mag = if acc > i64::MAX as u128 {
+        u64::MAX
+    } else {
+        acc as u64
+    };
+    let value = if negative { mag.wrapping_neg() } else { mag };
+    ElemClass::Number(value)
+}
+
+/// One index-entry of the emitted container.
+#[derive(Debug, Clone)]
+struct DvEntry {
+    name: &'static str,
+    a: u64,
+    b: u32,
+    c: u32,
+}
+
+#[derive(Debug)]
+struct DvArtifact {
+    out: String,
+    version: u32,
+    vocab: u64,
+    vocab_id: i64,
+    words: Vec<u32>,
+    entries: Vec<DvEntry>,
+    base_seen: usize,
+    rows_in: usize,
+    dump_rows: usize,
+    /// (rows, base_rows, extra_rows) per stream, summary order.
+    per_list: Vec<(usize, u64, usize)>,
+}
+
+fn dv_plan_core(
+    rows_files: &[String],
+    vocab_id_raw: Option<&str>,
+    added_raw: Option<&str>,
+    vocab_raw: Option<&str>,
+) -> Result<(Vec<String>, DvArtifact), DvFail> {
+    let vocab_id = vocab_id_raw.map(c_parse_ll).unwrap_or(0);
+    let vocab = vocab_raw.map(c_parse_ll).unwrap_or(DV_VOCAB_DEFAULT);
+    // The reference funnels the VOCABULARY through the same low-32-bit
+    // reinterpretation as row ids: `--vocab 4294967296` behaves as 0 and
+    // `--vocab 5000000000` as 705032704 ([RV] 2026-12-29 review battery —
+    // both refuse `--added 0:800000000` against the folded value). Folding
+    // here also keeps the writer's `as u32` cast an identity.
+    let vocab_u = u64::from(vocab as u32);
+    let (lo, hi): (i64, i64) = match added_raw {
+        None => (DV_ADDED_DEFAULT.0 as i64, DV_ADDED_DEFAULT.1 as i64),
+        Some(raw) => {
+            // Colon-less values are a SYNTAX refusal (usage block, w-era
+            // legacy case); with a colon the halves parse with C prefix
+            // semantics and face the numeric gate below.
+            let (lhs, rhs) = match raw.split_once(':') {
+                Some(pair) => pair,
+                None => return Err(dv_usage(2)),
+            };
+            (c_parse_ll(lhs), c_parse_ll(rhs))
+        }
+    };
+    let (lo_u, hi_u) = (lo as u64, hi as u64);
+    if lo_u >= hi_u || hi_u > vocab_u {
+        return Err(dv_msg(
+            format!("draft-vocab: --added {lo}:{hi} is outside the vocabulary"),
+            2,
+        ));
+    }
+    let mut notes: Vec<String> = Vec::new();
+    let mut registry: std::collections::HashMap<String, Vec<Vec<u64>>> =
+        std::collections::HashMap::new();
+    let mut rows_in = 0usize;
+    let mut dump_rows = 0usize;
+    for path in rows_files {
+        let bytes = match std::fs::read(path) {
+            Ok(b) => b,
+            Err(_) => return Err(dv_msg(format!("draft-vocab: cannot open {path}"), 1)),
+        };
+        if bytes.starts_with(&[0x1f, 0x8b]) {
+            return Err(dv_msg(
+                format!("draft-vocab: {path} is gzip: gunzip it first"),
+                1,
+            ));
+        }
+        let text = String::from_utf8_lossy(&bytes);
+        for (number, line) in text.split('\n').enumerate() {
+            if line.trim().is_empty() {
+                continue; // blank lines are inert (w35)
+            }
+            match scan_dv_line(line.as_bytes()) {
+                DvLine::Err(err) => {
+                    let phrase = match err {
+                        DvRowErr::NotObject => "a line is not a JSON object",
+                        DvRowErr::ExpectedString => "expected a string",
+                        DvRowErr::NeedsKeys => "a row needs \"cat\" and \"ids\"",
+                        DvRowErr::IdsNotArray => "\"ids\" is not an array",
+                        DvRowErr::NonInteger => "\"ids\" holds a non-integer",
+                        DvRowErr::BadNumbers => "bad \"ids\" array",
+                    };
+                    return Err(dv_msg(
+                        format!("draft-vocab: {path} line {}: {phrase}", number + 1),
+                        1,
+                    ));
+                }
+                DvLine::Ok { cat, elems } => {
+                    dump_rows += 1;
+                    rows_in += elems.len();
+                    for value in &elems {
+                        // The reference funnels every id through its low 32
+                        // bits before the gate: 2^32/2^40 admit as id 0.
+                        let word = *value as u32;
+                        if (word as u64) >= vocab_u {
+                            return Err(dv_msg(
+                                format!(
+                                    "draft-vocab: {path} line {}: id {} outside the vocabulary",
+                                    number + 1,
+                                    word as i32
+                                ),
+                                1,
+                            ));
+                        }
+                    }
+                    registry.entry(cat).or_default().push(elems);
+                }
             }
         }
     }
     for required in DV_REQUIRED_CATEGORIES {
-        if !categories.iter().any(|c| c == required) {
-            eprintln!(
-                "draft-vocab: no rows of category {required} (the base needs chat-en, code and agent)"
-            );
-            return 1;
+        if !registry.contains_key(required) {
+            return Err(dv_msg(
+                format!("draft-vocab: no rows of category {required} (the base needs chat-en, code and agent)"),
+                1,
+            ));
         }
     }
-    // Deep stage (multilingual list building / vocab arithmetic) — deferred.
-    1
-}
-
-enum RowScan {
-    BadKind,
-    IncompleteKeys,
-    Cat(String),
-}
-
-/// Minimal JSON-object scanner for the rows lines, calibrated to the three
-/// observed 0.22.3 refusal classes ([RV] cases 107/124/125): a line that
-/// does not open with `{` followed by a quoted key, or whose value stream
-/// runs out before the closing brace, reports `expected a string`; an object
-/// missing the `cat`/`ids` keys reports `a row needs "cat" and "ids"`;
-/// otherwise the `cat` string value is returned. Nested/deep-escaping
-/// semantics beyond the captured class are deferred.
-fn scan_json_row(line: &str) -> RowScan {
-    let bytes = line.as_bytes();
-    let mut pos = 0;
-    let skip_space = |pos: &mut usize| {
-        while bytes.get(*pos).is_some_and(|b| b.is_ascii_whitespace()) {
-            *pos += 1;
+    // Two-phase membership model ([RV] 2026-12-29 review battery + the
+    // shipped production asset's duplicate-heavy payload): the SEED phase
+    // (added run, then the trio groups in DV_GROUP_ORDER) is an
+    // insertion-ordered SET with global first-wins dedup (w9 collisions
+    // prune the trio copies). Once the seed phase closes, its membership
+    // FREEZES into `base_frozen`; every stream block then appends each of
+    // its members that is NOT already in the frozen base, WITHOUT
+    // cross-stream dedup — ids shared between language streams keep their
+    // multiplicity in the payload (twelve languages sharing one id append
+    // twelve words; the shipped 795 612 B asset shows thousands of such
+    // repeats per stream). File order stays irrelevant inside a category.
+    let mut words: Vec<u32> = Vec::new();
+    let mut seen: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    let insert = |value: u64, words: &mut Vec<u32>, seen: &mut std::collections::HashSet<u32>| {
+        let word = value as u32;
+        if seen.insert(word) {
+            words.push(word);
         }
     };
-    skip_space(&mut pos);
-    if bytes.get(pos) != Some(&b'{') {
-        return RowScan::BadKind;
+    for id in lo_u..hi_u {
+        insert(id, &mut words, &mut seen);
     }
-    pos += 1;
-    let mut keys: Vec<String> = Vec::new();
-    let mut cat: Option<String> = None;
-    loop {
-        skip_space(&mut pos);
-        match bytes.get(pos) {
-            Some(b'}') => break,
-            Some(b'"') => {}
-            _ => return RowScan::BadKind,
-        }
-        // Key string.
-        pos += 1;
-        let key_start = pos;
-        while !matches!(bytes.get(pos), Some(b'"') | None) {
-            pos += 1;
-        }
-        let key = String::from_utf8_lossy(&bytes[key_start..pos]).to_string();
-        pos += 1; // closing quote
-        skip_space(&mut pos);
-        if bytes.get(pos) != Some(&b':') {
-            return RowScan::BadKind;
-        }
-        pos += 1;
-        skip_space(&mut pos);
-        // Value: any token up to the next top-level `,` or `}`. String values
-        // keep their inner text (comma-containing strings would need depth
-        // tracking — deferred).
-        let value_start = pos;
-        let mut depth = 0usize;
-        while let Some(b) = bytes.get(pos) {
-            match b {
-                b',' | b'}' if depth == 0 => break,
-                b'[' | b'{' => depth += 1,
-                b']' | b'}' => depth = depth.saturating_sub(1),
-                _ => {}
-            }
-            pos += 1;
-        }
-        let value = &line[value_start..pos];
-        if key == "cat" {
-            let trimmed = value.trim();
-            if trimmed.len() >= 2 && trimmed.starts_with('"') && trimmed.ends_with('"') {
-                cat = Some(trimmed[1..trimmed.len() - 1].to_string());
+    let extras_n = words.len();
+    for group in DV_GROUP_ORDER {
+        if let Some(rows) = registry.get(group) {
+            for row in rows {
+                for value in row {
+                    insert(*value, &mut words, &mut seen);
+                }
             }
         }
-        keys.push(key);
-        skip_space(&mut pos);
-        match bytes.get(pos) {
-            Some(b',') => pos += 1,
-            Some(b'}') => {}
-            _ => return RowScan::BadKind,
+    }
+    let base_seen = words.len() - extras_n;
+    let base_frozen: std::collections::HashSet<u32> = seen.clone();
+    // Stream loop: warnings buffer into `notes`; the first absent stream is
+    // terminal *after* its own warning prints (w13).
+    let mut entries: Vec<DvEntry> = Vec::new();
+    let mut per_list: Vec<(usize, u64, usize)> = Vec::new();
+    for (name, req) in DV_STREAMS {
+        let warned = (base_seen as u64) < req;
+        if warned {
+            notes.push(format!(
+                "draft-vocab: list {name}: the base holds {base_seen} ids, fewer than its {req}"
+            ));
         }
+        let key = format!("chat-{name}");
+        let Some(stream_rows) = registry.get(&key) else {
+            notes.push(format!(
+                "draft-vocab: no rows of category {key} (list {name})"
+            ));
+            return Err(DvFail {
+                lines: notes,
+                rc: 1,
+            });
+        };
+        let turn_start = words.len();
+        let mut added_here = 0usize;
+        for row in stream_rows {
+            for value in row {
+                let word = *value as u32;
+                // Frozen-base pruning ONLY: no cross-stream dedup — a member
+                // already appended by an earlier stream is appended again
+                // ([RV] ov2 battery + the shipped asset's repeat-heavy
+                // segments). Members of the seed phase never re-enter.
+                if !base_frozen.contains(&word) {
+                    words.push(word);
+                    added_here += 1;
+                }
+            }
+        }
+        let a = if warned {
+            extras_n as u64 + base_seen as u64
+        } else {
+            req + extras_n as u64
+        };
+        entries.push(DvEntry {
+            name,
+            a,
+            b: if added_here > 0 { turn_start as u32 } else { 0 },
+            c: added_here as u32,
+        });
+        per_list.push((a as usize + added_here, a, added_here));
     }
-    if !keys.iter().any(|k| k == "cat") || !keys.iter().any(|k| k == "ids") {
-        return RowScan::IncompleteKeys;
-    }
-    match cat {
-        Some(c) => RowScan::Cat(c),
-        None => RowScan::IncompleteKeys,
-    }
+    let artifact = DvArtifact {
+        out: String::new(),
+        version: if vocab_id != 0 { 2 } else { 1 },
+        vocab: vocab_u,
+        vocab_id,
+        words,
+        entries,
+        base_seen,
+        rows_in,
+        dump_rows,
+        per_list,
+    };
+    Ok((notes, artifact))
 }
 
-fn parse_uint(text: &str) -> Option<u64> {
-    let body = text.trim_start();
-    let body = body.strip_prefix('+').unwrap_or(body);
-    if body.is_empty() || !body.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
+fn dv_encode(artifact: &DvArtifact) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::with_capacity(32 + artifact.words.len() * 4 + 17 * 32);
+    out.extend_from_slice(b"HGDVOC1\0");
+    for word in [
+        artifact.version,
+        artifact.vocab as u32,
+        artifact.words.len() as u32,
+        17,
+        artifact.vocab_id as u32,
+        0,
+    ] {
+        out.extend_from_slice(&word.to_le_bytes());
     }
-    body.parse().ok()
+    for word in &artifact.words {
+        out.extend_from_slice(&word.to_le_bytes());
+    }
+    for entry in artifact.entries.iter() {
+        let mut name_buf = [0u8; 16];
+        name_buf[..entry.name.len()].copy_from_slice(entry.name.as_bytes());
+        out.extend_from_slice(&name_buf);
+        for word in [entry.a as u32, entry.b, entry.c, 0] {
+            out.extend_from_slice(&word.to_le_bytes());
+        }
+    }
+    out
+}
+
+fn dv_summary(built: &DvArtifact, sha: &str, byte_len: usize) -> String {
+    let mut lists = String::new();
+    for (index, (name, _)) in DV_STREAMS.iter().enumerate() {
+        let (rows, base_rows, extra) = built.per_list[index];
+        if index > 0 {
+            lists.push_str(", ");
+        }
+        lists.push_str(&format!(
+            "\"{name}\": {{\"rows\": {rows}, \"base_rows\": {base_rows}, \"extra_rows\": {extra}}}"
+        ));
+    }
+    format!(
+        "{{\"file\": \"{}\", \"sha256\": \"{sha}\", \"bytes\": {byte_len}, \"version\": {}, \"vocab_id\": {}, \"npool\": {}, \"base_seen\": {}, \"rows_in\": {}, \"dump_rows\": {}, \"lists\": {{{}}}}}",
+        built.out,
+        built.version,
+        built.vocab_id,
+        built.words.len(),
+        built.base_seen,
+        built.rows_in,
+        built.dump_rows,
+        lists,
+    )
+}
+
+/// Entry point: argument scan first (its refusals outrank everything), then
+/// the shared pipeline core with the OUT path attached.
+fn draft_vocab_plan(argv: &[String]) -> Result<(Vec<String>, DvArtifact), DvFail> {
+    let args = &argv[2..];
+    let mut positionals: Vec<String> = Vec::new();
+    let mut vocab_id: Option<String> = None;
+    let mut added: Option<String> = None;
+    let mut vocab: Option<String> = None;
+    let mut index = 0usize;
+    while index < args.len() {
+        let word = args[index].as_str();
+        if word == "-h" || word == "--help" {
+            return Err(dv_usage(2));
+        }
+        match word {
+            "--vocab-id" | "--added" | "--vocab" => {
+                // A value flag with no partner word at all refuses as an
+                // unknown option (w30: a dangling `--added`).
+                let Some(next) = args.get(index + 1) else {
+                    return Err(dv_unknown(word));
+                };
+                match word {
+                    "--vocab-id" => vocab_id = Some(next.clone()),
+                    "--added" => added = Some(next.clone()),
+                    _ => vocab = Some(next.clone()),
+                }
+                index += 2;
+            }
+            other if other.starts_with("--") => return Err(dv_unknown(other)),
+            _ => {
+                positionals.push(word.to_string());
+                index += 1;
+            }
+        }
+    }
+    if positionals.is_empty() {
+        return Err(dv_usage(2));
+    }
+    let out = positionals[0].clone();
+    let rows_files: Vec<String> = positionals[1..].to_vec();
+    if rows_files.is_empty() {
+        return Err(dv_usage(2));
+    }
+    let (notes, mut artifact) = dv_plan_core(
+        &rows_files,
+        vocab_id.as_deref(),
+        added.as_deref(),
+        vocab.as_deref(),
+    )?;
+    artifact.out = out;
+    Ok((notes, artifact))
+}
+
+fn dv_unknown(word: &str) -> DvFail {
+    DvFail {
+        lines: vec![
+            format!("draft-vocab: unknown option {word}"),
+            USAGE_DRAFT_VOCAB.to_string(),
+        ],
+        rc: 2,
+    }
 }
 
 // ===========================================================================
@@ -1705,18 +2563,257 @@ mod tests {
 
     #[test]
     fn non_finite_words_match_the_capture() {
-        assert_eq!(signed_word(f64::NAN, 2), "+nan");
-        assert_eq!(signed_word(-f64::NAN, 2), "-nan");
-        assert_eq!(signed_word(f64::INFINITY, 2), "+inf");
-        assert_eq!(finite_word(f64::INFINITY), "inf");
-        assert_eq!(finite_word(403.42879349273511_f64), "403.4288");
-        assert_eq!(finite_word(244.69193226422038), "244.6919");
-        // Inline signed cells (captures 143/150/71).
-        assert_eq!(t_inline(0.0), "+0.00");
-        assert_eq!(t_inline(f64::NAN), "+nan");
-        assert_eq!(t_inline(-1.3093073414159542), "-1.31");
+        // The c_cell law, pinned token-by-token against the crafted-arm
+        // probes (.tmp/tools-parity/ref-captures/ref/, 2026-12-29) and the
+        // original captures 71/143/150: glibc prints the SIGN BIT's word
+        // (`-nan` is real), the `+` flag prepends `+` only to sign-bit-clear
+        // non-finite, and finite values render through plain formatting.
+        assert_eq!(c_cell(f64::NAN, 2, true), "+nan");
+        assert_eq!(c_cell(-f64::NAN, 2, true), "-nan");
+        assert_eq!(c_cell(f64::NAN, 4, false), "nan");
+        assert_eq!(c_cell(-f64::NAN, 4, false), "-nan");
+        assert_eq!(c_cell(f64::INFINITY, 5, true), "+inf");
+        assert_eq!(c_cell(-f64::INFINITY, 4, false), "-inf");
+        assert_eq!(c_cell(f64::INFINITY, 4, false), "inf");
+        assert_eq!(c_cell(0.0, 2, true), "+0.00");
+        assert_eq!(c_cell(-1.3093073414159542, 2, true), "-1.31");
+        assert_eq!(c_cell(403.42879349273511_f64, 4, false), "403.4288");
+        assert_eq!(c_cell(244.69193226422038, 4, false), "244.6919");
+        // Signed zero keeps its sign through the finite path (C printf law).
+        assert_eq!(c_cell(-0.0_f64, 5, false), "-0.00000");
         assert_eq!(format!("{:+.5}", 0.0_f64), "+0.00000");
         assert_eq!(format!("{:+.5}", -2.9548111768620839_f64), "-2.95481");
+    }
+
+    /// Shared arm helper: bytes → widened scores exactly as `paired` does.
+    fn arm_scores(words: &[u32]) -> Vec<f64> {
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        scores(&bytes, words.len())
+    }
+
+    const POS_INF_W: u32 = 0x7F80_0000;
+    const POS_NAN_W: u32 = 0x7FC0_0000;
+    const NEG_NAN_W: u32 = 0xFFC0_0000;
+
+    #[test]
+    fn the_non_finite_chain_renders_the_captured_bytes() {
+        // Whole-render goldens transcribed verbatim from the live reference
+        // (halogen-tools 0.22.3, 2026-12-29 parity lane).
+        // A = [+inf ×4], B = [+inf ×4]: the inf−inf → -nan cascade through
+        // mean/CI/ratio/bands/quartiles, t +nan, all-tied counters.
+        let inf_arm = arm_scores(&[POS_INF_W; 4]);
+        let nz = PairedReport::new(
+            "A".into(),
+            "B".into(),
+            None,
+            inf_arm.clone(),
+            inf_arm.clone(),
+        );
+        let nz_prose = nz.render_prose();
+        assert_eq!(
+            nz_prose,
+            concat!(
+                "A        mean NLL inf  PPL inf   (4 tokens)\n",
+                "B        mean NLL inf  PPL inf\n",
+                "paired B-A: mean -nan nats  t = +nan  95% CI [-nan, -nan]  PPL ratio -nan  B better on 0 / worse on 0 / tied 4\n",
+                "  band             n   A NLL   B NLL   paired diff      t\n",
+                "  [     0,     4)      4   inf   inf   -nan   +nan\n",
+                "  NLL quartile (by A's own NLL; regression to the mean puts a small spurious\n",
+                "   gain in the high quartiles, measured at 0.002 nats t 6 on arms that are identical)\n",
+                "  NLL quartile      n   A NLL   B NLL     diff        t\n",
+                "  Q1                   1   inf   inf   -nan   +nan\n",
+                "  Q2                   1   inf   inf   -nan   +nan\n",
+                "  Q3                   1   inf   inf   -nan   +nan\n",
+                "  Q4                   1   inf   inf   -nan   +nan\n"
+            )
+        );
+        let nz_json = nz.render_json();
+        assert_eq!(
+            nz_json,
+            "{\"tool\":\"halogen-tools paired\",\"warning\":null,\
+             \"a\":{\"label\":\"A\",\"n\":4,\"mean_nll\":null,\"ppl\":null},\
+             \"b\":{\"label\":\"B\",\"n\":4,\"mean_nll\":null,\"ppl\":null},\
+             \"paired\":{\"n\":4,\"mean_diff\":null,\"se\":null,\"t\":null,\"ci95\":[null,null],\
+             \"ppl_ratio\":null,\"better\":0,\"worse\":0,\"tied\":4},\
+             \"bands\":[{\"n\":4,\"a_nll\":null,\"b_nll\":null,\"diff\":null,\"t\":null,\"lo\":0,\"hi\":4}],\
+             \"nll_quartiles\":[{\"n\":1,\"a_nll\":null,\"b_nll\":null,\"diff\":null,\"t\":null,\"q\":1},\
+             {\"n\":1,\"a_nll\":null,\"b_nll\":null,\"diff\":null,\"t\":null,\"q\":2},\
+             {\"n\":1,\"a_nll\":null,\"b_nll\":null,\"diff\":null,\"t\":null,\"q\":3},\
+             {\"n\":1,\"a_nll\":null,\"b_nll\":null,\"diff\":null,\"t\":null,\"q\":4}]}\n"
+        );
+
+        // A = [+NaN, 1, 0, 0], B = [0 ×4]: the +NaN carrier keeps its sign
+        // (`nan`, `+nan`, bare ratio), the NaN comparator diffs count as
+        // tied (better 1 / worse 0 / tied 3) and the winner stays B.
+        let posnan = PairedReport::new(
+            "A".into(),
+            "B".into(),
+            None,
+            arm_scores(&[POS_NAN_W, 1.0f32.to_bits(), 0, 0]),
+            arm_scores(&[0u32; 4]),
+        );
+        assert_eq!(
+            posnan.render_prose(),
+            concat!(
+                "A        mean NLL nan  PPL nan   (4 tokens)\n",
+                "B        mean NLL 0.00000  PPL 1.0000\n",
+                "paired B-A: mean +nan nats  t = +nan  95% CI [+nan, +nan]  PPL ratio nan  B better on 1 / worse on 0 / tied 3\n",
+                "  band             n   A NLL   B NLL   paired diff      t\n",
+                "  [     0,     4)      4   nan   0.0000   +nan   +nan\n",
+                "  NLL quartile (by A's own NLL; regression to the mean puts a small spurious\n",
+                "   gain in the high quartiles, measured at 0.002 nats t 6 on arms that are identical)\n",
+                "  NLL quartile      n   A NLL   B NLL     diff        t\n",
+                "  Q1                   1   nan   0.0000   +nan   +nan\n",
+                "  Q2                   1   0.0000   0.0000   +0.00000   +nan\n",
+                "  Q3                   1   0.0000   0.0000   +0.00000   +nan\n",
+                "  Q4                   1   1.0000   0.0000   -1.00000   +nan\n"
+            )
+        );
+        // The -NaN carrier flips every word to its signed form.
+        let negnan = PairedReport::new(
+            "A".into(),
+            "B".into(),
+            None,
+            arm_scores(&[NEG_NAN_W, 1.0f32.to_bits(), 0, 0]),
+            arm_scores(&[0u32; 4]),
+        );
+        let negnan_prose = negnan.render_prose();
+        let negnan_lines: Vec<&str> = negnan_prose.lines().collect();
+        assert_eq!(
+            negnan_lines[0],
+            "A        mean NLL -nan  PPL -nan   (4 tokens)"
+        );
+        assert_eq!(
+            negnan_lines[2],
+            "paired B-A: mean -nan nats  t = +nan  95% CI [-nan, -nan]  PPL ratio -nan  B better on 1 / worse on 0 / tied 3"
+        );
+        assert_eq!(
+            negnan_lines[8],
+            "  Q1                   1   -nan   0.0000   -nan   +nan"
+        );
+
+        // Infinite mean against zeros: mean_diff -inf, se NaN → +nan t,
+        // CI [-nan, -nan] from the inf−inf variance chain, ratio 0.00000
+        // (exp(-inf)), counters IEEE-clean (better 2 / tied 2).
+        let infzero = PairedReport::new(
+            "A".into(),
+            "B".into(),
+            None,
+            arm_scores(&[POS_INF_W, 1.0f32.to_bits(), 0, 0]),
+            arm_scores(&[0u32; 4]),
+        );
+        let infzero_prose = infzero.render_prose();
+        let infzero_lines: Vec<&str> = infzero_prose.lines().collect();
+        assert_eq!(
+            infzero_lines[0],
+            "A        mean NLL inf  PPL inf   (4 tokens)"
+        );
+        assert_eq!(
+            infzero_lines[2],
+            "paired B-A: mean -inf nats  t = +nan  95% CI [-nan, -nan]  PPL ratio 0.00000  B better on 2 / worse on 0 / tied 2"
+        );
+        assert_eq!(
+            infzero_lines[11],
+            "  Q4                   1   inf   0.0000   -inf   +nan"
+        );
+        // Its JSON half: every non-finite numeric null, finite survivors plain.
+        assert_eq!(
+            infzero.render_json(),
+            "{\"tool\":\"halogen-tools paired\",\"warning\":null,\
+             \"a\":{\"label\":\"A\",\"n\":4,\"mean_nll\":null,\"ppl\":null},\
+             \"b\":{\"label\":\"B\",\"n\":4,\"mean_nll\":0,\"ppl\":1},\
+             \"paired\":{\"n\":4,\"mean_diff\":null,\"se\":null,\"t\":null,\"ci95\":[null,null],\
+             \"ppl_ratio\":0,\"better\":2,\"worse\":0,\"tied\":2},\
+             \"bands\":[{\"n\":4,\"a_nll\":null,\"b_nll\":0,\"diff\":null,\"t\":null,\"lo\":0,\"hi\":4}],\
+             \"nll_quartiles\":[{\"n\":1,\"a_nll\":0,\"b_nll\":0,\"diff\":0,\"t\":null,\"q\":1},\
+             {\"n\":1,\"a_nll\":0,\"b_nll\":0,\"diff\":0,\"t\":null,\"q\":2},\
+             {\"n\":1,\"a_nll\":1,\"b_nll\":0,\"diff\":-1,\"t\":null,\"q\":3},\
+             {\"n\":1,\"a_nll\":null,\"b_nll\":0,\"diff\":null,\"t\":null,\"q\":4}]}\n"
+        );
+    }
+
+    #[test]
+    fn empty_quartile_buckets_are_suppressed_and_keep_their_q_numbering() {
+        // n = 2: the integer-division bucket boundaries leave Q1/Q3 EMPTY;
+        // the reference drops those rows from the prose AND the JSON array,
+        // while the surviving entries keep q 2 and 4 [RV n2-inf pair].
+        let two = PairedReport::new(
+            "A".into(),
+            "B".into(),
+            None,
+            arm_scores(&[POS_INF_W, POS_INF_W]),
+            arm_scores(&[0u32, 0]),
+        );
+        let prose = two.render_prose();
+        assert!(prose.contains("  Q2                   1   inf   0.0000   -inf   +nan\n"));
+        assert!(prose.contains("  Q4                   1   inf   0.0000   -inf   +nan\n"));
+        assert!(!prose.contains("Q1"));
+        assert!(!prose.contains("Q3"));
+        let json = two.render_json();
+        assert!(
+            json.contains("{\"n\":1,\"a_nll\":null,\"b_nll\":0,\"diff\":null,\"t\":null,\"q\":2}")
+        );
+        assert!(
+            json.contains("{\"n\":1,\"a_nll\":null,\"b_nll\":0,\"diff\":null,\"t\":null,\"q\":4}")
+        );
+        assert!(!json.contains("\"q\":1"));
+        assert!(!json.contains("\"q\":3"));
+    }
+
+    #[test]
+    fn custom_labels_wire_into_every_prose_column() {
+        // [RV] labels-custom probe: the band and quartile headers and the
+        // paragraph interpolate the ACTUAL labels; the arm lines and the
+        // winner/loser summary pair follow suit; the JSON label fields too.
+        let report = PairedReport::new(
+            "ALPHA".into(),
+            "BETA".into(),
+            None,
+            arm_scores(&[POS_NAN_W, 1.0f32.to_bits(), 0, 0]),
+            arm_scores(&[0u32; 4]),
+        );
+        let prose = report.render_prose();
+        let lines: Vec<&str> = prose.lines().collect();
+        assert_eq!(lines[0], "ALPHA    mean NLL nan  PPL nan   (4 tokens)");
+        assert_eq!(
+            lines[3],
+            "  band             n   ALPHA NLL   BETA NLL   paired diff      t"
+        );
+        assert_eq!(
+            lines[5],
+            "  NLL quartile (by ALPHA's own NLL; regression to the mean puts a small spurious"
+        );
+        assert_eq!(
+            lines[7],
+            "  NLL quartile      n   ALPHA NLL   BETA NLL     diff        t"
+        );
+        assert!(lines[2].starts_with("paired BETA-ALPHA:"));
+        assert!(lines[2].contains("BETA better on 1"));
+        let json = report.render_json();
+        assert!(json.contains("{\"label\":\"ALPHA\""));
+        assert!(json.contains("{\"label\":\"BETA\""));
+    }
+
+    #[test]
+    fn the_nano_comparator_counts_ties_like_c_comparisons() {
+        // The counter law in isolation: NaN diffs are NEITHER < 0 NOR > 0,
+        // so they tie; signed-zero diffs tie too; only strict inequalities
+        // move the counters (the old total_cmp folded NaN into better/worse
+        // and flipped the direction label — the F2 defect).
+        let mixed = PairedReport::new(
+            "A".into(),
+            "B".into(),
+            None,
+            arm_scores(&[POS_NAN_W, NEG_NAN_W, 2.0f32.to_bits(), 0]),
+            arm_scores(&[0u32, 0, 1, 0]),
+        );
+        // diffs: [nan, nan, -1, 0] → better 1 (the -1), tied 3.
+        assert_eq!(mixed.better, 1);
+        assert_eq!(mixed.worse, 0);
+        assert_eq!(mixed.tied, 3);
+        // better >= worse keeps B the winner label (the captured tie quirk).
+        assert_eq!(mixed.better_label, "B");
+        assert_eq!(mixed.worse_label, "A");
     }
 
     #[test]
@@ -1821,20 +2918,412 @@ mod tests {
     }
 
     #[test]
-    fn scan_json_row_classes() {
+    fn scan_dv_line_classes() {
+        let ok = scan_dv_line(br#"{"cat":"alpha","ids":[5,6,7]}"#);
+        assert!(matches!(&ok, DvLine::Ok { cat, elems } if cat == "alpha" && elems.len() == 3));
+        assert!(matches!(
+            scan_dv_line(br#"{"stream":"alpha","reply":"one"}"#),
+            DvLine::Err(DvRowErr::NeedsKeys)
+        ));
+        // Top level must be an object (w16/w37).
+        assert!(matches!(
+            scan_dv_line(b"not json at all"),
+            DvLine::Err(DvRowErr::NotObject)
+        ));
+        assert!(matches!(
+            scan_dv_line(b"[]"),
+            DvLine::Err(DvRowErr::NotObject)
+        ));
+        // Structural break — including the trailing-comma flavour (w21).
+        assert!(matches!(
+            scan_dv_line(br#"{"cat":"agent","ids":[10],}"#),
+            DvLine::Err(DvRowErr::ExpectedString)
+        ));
+        // Non-string cat (numcat fixture class).
+        assert!(matches!(
+            scan_dv_line(br#"{"cat":5,"ids":[1]}"#),
+            DvLine::Err(DvRowErr::ExpectedString)
+        ));
+        // ids shapes: scalar/null/object → not an array (w17/t5/w20).
+        let shapes: Vec<&[u8]> = vec![
+            br#"{"cat":"a","ids":7}"#,
+            br#"{"cat":"a","ids":null}"#,
+            br#"{"cat":"a","ids":{"x":1}}"#,
+        ];
+        for bad in shapes {
+            assert!(matches!(
+                scan_dv_line(bad),
+                DvLine::Err(DvRowErr::IdsNotArray)
+            ));
+        }
+        // Element classes: float shapes vs literals (t1/t2/w36/w45).
+        assert!(matches!(
+            scan_dv_line(br#"{"cat":"a","ids":[1000.5]}"#),
+            DvLine::Err(DvRowErr::BadNumbers)
+        ));
+        assert!(matches!(
+            scan_dv_line(br#"{"cat":"a","ids":[1e3]}"#),
+            DvLine::Err(DvRowErr::BadNumbers)
+        ));
+        let lits: Vec<&[u8]> = vec![
+            br#"{"cat":"a","ids":["1000"]}"#,
+            br#"{"cat":"a","ids":[{"a":1}]}"#,
+            br#"{"cat":"a","ids":[true]}"#,
+            br#"{"cat":"a","ids":[null]}"#,
+        ];
+        for bad in lits {
+            assert!(matches!(
+                scan_dv_line(bad),
+                DvLine::Err(DvRowErr::NonInteger)
+            ));
+        }
+        // Duplicate keys are last-wins (w22).
+        let dup = scan_dv_line(br#"{"cat":"agent","cat":"code","ids":[10]}"#);
+        assert!(matches!(&dup, DvLine::Ok { cat, .. } if cat == "code"));
+        // Empty array registers with zero members (t4).
+        let empty = scan_dv_line(br#"{"cat":"chat-en","ids":[]}"#);
+        assert!(matches!(&empty, DvLine::Ok { elems, .. } if elems.is_empty()));
+        // Strings with embedded punctuation survive intact (scanner rewrite).
+        let punct = scan_dv_line(br#"{"cat":"a,b","ids":[1,2]}"#);
+        assert!(matches!(&punct, DvLine::Ok { cat, .. } if cat == "a,b"));
+    }
+
+    #[test]
+    fn ids_comma_gaps_and_interior_whitespace_refuse_like_the_reference() {
+        // [RV] 2026-12-29 review battery: comma gaps are NON-INTEGER,
+        // interior whitespace/trailing signs are the BAD "ids" array class,
+        // surrounding space/CR trims inertly, and a wholly-empty span (with
+        // or without padding) stays the zero-member form.
+        let gaps: [&[u8]; 5] = [
+            br#"{"cat":"agent","ids":[10,]}"#,
+            br#"{"cat":"agent","ids":[,10]}"#,
+            br#"{"cat":"agent","ids":[,,10]}"#,
+            br#"{"cat":"agent","ids":[,]}"#,
+            br#"{"cat":"agent","ids":[10,,11]}"#,
+        ];
+        for gap in gaps {
+            assert!(
+                matches!(scan_dv_line(gap), DvLine::Err(DvRowErr::NonInteger)),
+                "gap must classify non-integer"
+            );
+        }
+        let junk: [&[u8]; 4] = [
+            br#"{"cat":"agent","ids":[10 11]}"#,
+            "{\"cat\":\"agent\",\"ids\":[10\t11]}".as_bytes(),
+            "{\"cat\":\"agent\",\"ids\":[10+\t]}".as_bytes(),
+            br#"{"cat":"agent","ids":[.]}"#,
+        ];
+        for j in junk {
+            assert!(
+                matches!(scan_dv_line(j), DvLine::Err(DvRowErr::BadNumbers)),
+                "junk must classify bad-array"
+            );
+        }
+        let mut padded = br#"{"cat":"agent","ids":["#.to_vec();
+        padded.extend_from_slice(b" 10 ,\r20 ");
+        padded.extend_from_slice(b"]}");
+        assert!(matches!(
+            scan_dv_line(&padded),
+            DvLine::Ok { elems, .. } if elems == [10, 20]
+        ));
+        let hollow: [&[u8]; 2] = [
+            br#"{"cat":"agent","ids":[]}"#,
+            "{\"cat\":\"agent\",\"ids\":[  \t ]}".as_bytes(),
+        ];
+        for h in hollow {
+            assert!(matches!(
+                scan_dv_line(h),
+                DvLine::Ok { elems, .. } if elems.is_empty()
+            ));
+        }
+    }
+
+    #[test]
+    fn c_parse_ll_discards_junk_suffixes() {
+        assert_eq!(c_parse_ll("12x34"), 12);
+        assert_eq!(c_parse_ll("x"), 0);
+        assert_eq!(c_parse_ll("-1"), -1);
+        assert_eq!(c_parse_ll(" 42"), 42);
+        assert_eq!(c_parse_ll(""), 0);
+    }
+
+    #[test]
+    fn classify_elem_wraps_two_complement_corners() {
+        assert!(matches!(classify_elem(b"-1000"), ElemClass::Number(v) if v == u64::MAX - 999));
+        assert!(matches!(
+            classify_elem(b"18446744073709551615"),
+            ElemClass::Number(u64::MAX)
+        ));
+        // Above i64::MAX the sentinel engages; at the boundary the exact value
+        // survives (the w25/probe-lit pair pins both sides).
         assert!(
-            matches!(scan_json_row(r#"{"cat":"alpha","ids":[5,6,7]}"#), RowScan::Cat(c) if c == "alpha")
+            matches!(classify_elem(b"9223372036854775807"), ElemClass::Number(v) if v == i64::MAX as u64)
         );
-        assert!(matches!(
-            scan_json_row(r#"{"stream":"alpha","reply":"one"}"#),
-            RowScan::IncompleteKeys
-        ));
-        assert!(matches!(scan_json_row("{oops"), RowScan::BadKind));
-        // Line 2 of the dv-second fixture behaved identically in the capture.
-        assert!(matches!(
-            scan_json_row(r#"{"cat":"beta","reply":"no ids here"}"#),
-            RowScan::IncompleteKeys
-        ));
+        assert!(
+            matches!(classify_elem(b"9223372036854775808"), ElemClass::Number(v) if v == u64::MAX)
+        );
+        // Low-32 funnel admissions: exact values, folded at the gate.
+        assert!(matches!(classify_elem(b"4294967296"), ElemClass::Number(v) if v == 1 << 32));
+        assert!(matches!(classify_elem(b"."), ElemClass::BadNumbers));
+        assert!(matches!(classify_elem(b""), ElemClass::NonInteger));
+        assert!(matches!(classify_elem(b"+"), ElemClass::NonInteger));
+    }
+
+    /// Scratch rows trees for the pipeline tests, rooted inside the crate's
+    /// own `.tmp` (never the system temp directory).
+    fn dv_scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(".tmp")
+            .join(name);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        dir
+    }
+
+    fn dv_write(dir: &std::path::Path, name: &str, body: &str) -> String {
+        let path = dir.join(name);
+        std::fs::write(&path, body).expect("write rows");
+        path.display().to_string()
+    }
+
+    const DV_LANGS: [&str; 15] = [
+        "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pt", "ru", "th", "tr", "vi", "zh",
+    ];
+
+    /// The tinyBase roster from the wave-5 generator: trio + every stream.
+    fn dv_tiny_rows(en_ids: &[u64]) -> String {
+        let mut body = format!(
+            "{{\"cat\":\"chat-en\",\"ids\":[{}]}}\n",
+            en_ids
+                .iter()
+                .map(u64::to_string)
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        for (i, lang) in DV_LANGS.iter().enumerate() {
+            body += &format!(
+                "{{\"cat\":\"chat-{lang}\",\"ids\":[{}]}}\n",
+                20000 + i as u64
+            );
+        }
+        body += "{\"cat\":\"chat-code\",\"ids\":[30000]}\n{\"cat\":\"code\",\"ids\":[8,9]}\n{\"cat\":\"agent\",\"ids\":[10]}\n";
+        body
+    }
+
+    #[test]
+    fn dv_pipeline_mirrors_the_wave5_goldens() {
+        let dir = dv_scratch("dv-pipeline");
+        let rows = dv_write(&dir, "tiny.jsonl", &dv_tiny_rows(&[1000, 1001]));
+        // w1-shape: added(33) + pool[10,8,9,1000,1001] + 16 stream deltas.
+        let av = argv(&["draft-vocab", "unused.lists", &rows]);
+        let (notes, artifact) = draft_vocab_plan(&av).expect("plan");
+        assert_eq!(notes.len(), 17, "every stream shortfalls at base 5");
+        assert_eq!(artifact.base_seen, 5);
+        assert_eq!(artifact.rows_in, 21);
+        assert_eq!(artifact.dump_rows, 19);
+        assert_eq!(artifact.words.len(), 54);
+        assert_eq!(&artifact.words[..3], &[248044, 248045, 248046]);
+        assert_eq!(&artifact.words[33..38], &[10, 8, 9, 1000, 1001]);
+        assert_eq!(&artifact.words[38..40], &[20000, 20001]);
+        assert_eq!(artifact.words[53], 30000);
+        // Warned regime: every entry declares extras+base; deltas carry b/c.
+        for entry in &artifact.entries {
+            assert_eq!(entry.a, 38, "{}", entry.name);
+        }
+        let ar = &artifact.entries[1];
+        assert_eq!((ar.b, ar.c), (38, 1));
+        assert_eq!(artifact.entries[0].b, 0, "en shares the pool prefix");
+        let summary = dv_summary(&artifact, "deadbeef", artifact.words.len() * 4 + 32 + 544);
+        assert!(summary.contains("\"base_seen\": 5"));
+        assert!(summary.contains("\"rows_in\": 21"));
+        assert!(summary.contains("\"en\": {\"rows\": 38, \"base_rows\": 38, \"extra_rows\": 0}"));
+        assert!(summary.contains("\"ar\": {\"rows\": 39, \"base_rows\": 38, \"extra_rows\": 1}"));
+
+        // w9-shape: added ids colliding with chat-en prune the trio copies.
+        let rows2 = dv_write(&dir, "collide.jsonl", &dv_tiny_rows(&[1000, 1001]));
+        let av2 = argv(&[
+            "draft-vocab",
+            "unused.lists",
+            &rows2,
+            "--added",
+            "1000:1002",
+        ]);
+        let (_notes2, artifact2) = draft_vocab_plan(&av2).expect("collide plan");
+        assert_eq!(artifact2.base_seen, 3);
+        assert_eq!(artifact2.words.len(), 21);
+        assert_eq!(&artifact2.words[..5], &[1000, 1001, 10, 8, 9]);
+        assert_eq!(artifact2.entries[0].a, 5, "warned a = extras(2)+base(3)");
+    }
+
+    #[test]
+    fn shared_language_ids_keep_their_multiplicity_under_a_frozen_base() {
+        // [RV] 2026-12-29 review battery (ov2 probe + shipped-asset census):
+        // the seed phase (added run + trio groups) dedups globally, but the
+        // frozen base then prunes stream blocks WITHOUT cross-stream dedup —
+        // twelve languages sharing one id contribute twelve payload words,
+        // and a stream member colliding with a TRIO member is pruned.
+        let dir = dv_scratch("dv-mult");
+        let mut body = String::from("{\"cat\":\"chat-en\",\"ids\":[1000,8]}\n");
+        body.push_str("{\"cat\":\"chat-ar\",\"ids\":[20001]}\n");
+        body.push_str("{\"cat\":\"chat-de\",\"ids\":[20002,10]}\n");
+        body.push_str("{\"cat\":\"chat-es\",\"ids\":[20002,20003]}\n");
+        for l in [
+            "fr", "hi", "id", "it", "ja", "ko", "pt", "ru", "th", "tr", "vi", "zh",
+        ] {
+            body.push_str(&format!("{{\"cat\":\"chat-{l}\",\"ids\":[21000]}}\n"));
+        }
+        body.push_str("{\"cat\":\"chat-code\",\"ids\":[30000]}\n{\"cat\":\"code\",\"ids\":[8,9]}\n{\"cat\":\"agent\",\"ids\":[10]}\n");
+        let rows = dv_write(&dir, "ov2.jsonl", &body);
+        let av = argv(&["draft-vocab", "unused.lists", &rows]);
+        let (_notes, artifact) = draft_vocab_plan(&av).expect("ov2 plan");
+        // Reference-observed totals (ref binary, same argv): npool 54,
+        // base_seen 4, rows_in 23, dump_rows 19.
+        assert_eq!(artifact.words.len(), 54);
+        assert_eq!(artifact.base_seen, 4);
+        assert_eq!(artifact.rows_in, 23);
+        assert_eq!(artifact.dump_rows, 19);
+        let count = |w: u32| artifact.words.iter().filter(|&&x| x == w).count();
+        assert_eq!(
+            count(21000),
+            12,
+            "cross-language sharing keeps multiplicity"
+        );
+        assert_eq!(count(20002), 2, "es re-appends what de already appended");
+        assert_eq!(count(10), 1, "the agent member is pruned from de's block");
+        assert_eq!(count(8), 1, "chat-en/code share the seed-phase dedup");
+        // Index-entry law: the en stream adds nothing (its category WAS a
+        // seed-phase group); the code stream's chat-code member is new.
+        assert_eq!((artifact.entries[0].b, artifact.entries[0].c), (0, 0));
+        assert_eq!(artifact.entries[16].c, 1, "chat-code[30000] joins late");
+        assert!(artifact.entries[16].b > 0);
+        // Summary counters follow the multiplicity: es 37+2, de 37+1.
+        // (DV_STREAMS order: en, ar, de, es, … → de=2, es=3.)
+        let es = artifact.per_list[3];
+        let de = artifact.per_list[2];
+        assert_eq!((es.0, es.1, es.2), (39, 37, 2));
+        assert_eq!((de.0, de.1, de.2), (38, 37, 1));
+    }
+
+    #[test]
+    fn dv_pipeline_version_and_gate_laws() {
+        let dir = dv_scratch("dv-gates");
+        let rows = dv_write(&dir, "tiny.jsonl", &dv_tiny_rows(&[1000, 1001]));
+        let mk = |extra: &[&str]| {
+            let mut words = vec!["draft-vocab", "unused.lists", rows.as_str()];
+            words.extend_from_slice(extra);
+            argv(&words)
+        };
+        // Version stamping: non-zero vocab-id → version 2.
+        let (_, a0) = draft_vocab_plan(&mk(&["--vocab-id", "0"])).expect("vid0");
+        let (_, a7) = draft_vocab_plan(&mk(&["--vocab-id", "7"])).expect("vid7");
+        assert_eq!((a0.version, a0.vocab_id), (1, 0));
+        assert_eq!((a7.version, a7.vocab_id), (2, 7));
+        // Junk option values parse with C prefix semantics (w41 → 0).
+        let (_, ax) = draft_vocab_plan(&mk(&["--vocab-id", "x"])).expect("junk vid");
+        assert_eq!((ax.version, ax.vocab_id), (1, 0));
+        // Gate refusals (w8/w10/w34/w42): zero width, junk, reversed, negative.
+        for (flag, expected) in [
+            (
+                "248050:248050",
+                "draft-vocab: --added 248050:248050 is outside the vocabulary",
+            ),
+            (
+                "abc:def",
+                "draft-vocab: --added 0:0 is outside the vocabulary",
+            ),
+            (
+                "248077:248044",
+                "draft-vocab: --added 248077:248044 is outside the vocabulary",
+            ),
+            (
+                "-1:5",
+                "draft-vocab: --added -1:5 is outside the vocabulary",
+            ),
+        ] {
+            let fail = draft_vocab_plan(&mk(&["--added", flag])).expect_err("gate refuses");
+            assert_eq!(fail.rc, 2);
+            assert_eq!(fail.lines[0], expected);
+        }
+        // Low-32 funnel applies to the VOCABULARY ITSELF ([RV] review
+        // battery): `--vocab 4294967296` folds to 0 (any width refuses) and
+        // `--vocab 5000000000` folds to 705032704 (8×10⁸ refuses).
+        let fold_zero = draft_vocab_plan(&mk(&["--vocab", "4294967296", "--added", "0:100"]))
+            .expect_err("folded vocab 0");
+        assert_eq!(fold_zero.rc, 2);
+        assert_eq!(
+            fold_zero.lines[0],
+            "draft-vocab: --added 0:100 is outside the vocabulary"
+        );
+        let fold_big = draft_vocab_plan(&mk(&["--vocab", "5000000000", "--added", "0:800000000"]))
+            .expect_err("folded vocab 705032704");
+        assert_eq!(fold_big.rc, 2);
+        // Unknown option prints the message plus the usage block (w29).
+        let fail = draft_vocab_plan(&argv(&["draft-vocab", "unused.lists", &rows, "--bogus"]))
+            .expect_err("unknown option");
+        assert_eq!(fail.rc, 2);
+        assert_eq!(fail.lines[0], "draft-vocab: unknown option --bogus");
+        assert_eq!(fail.lines[1], USAGE_DRAFT_VOCAB);
+    }
+
+    #[test]
+    fn dv_pipeline_presence_and_range_fatals() {
+        let dir = dv_scratch("dv-fatals");
+        // Range refusal renders through the signed 32-bit reinterpretation
+        // and beats later structural defects in the same file? No — w44:
+        // structure precedes range within one line; across lines the first
+        // defective line wins.
+        let rows_oob = dv_write(&dir, "oob.jsonl", &dv_tiny_rows(&[260000]));
+        let fail = draft_vocab_plan(&argv(&["draft-vocab", "unused.lists", &rows_oob]))
+            .expect_err("range refusal");
+        assert_eq!(fail.rc, 1);
+        assert!(fail.lines[0].contains("id 260000 outside the vocabulary"));
+        // The bound is the effective vocab (w39a/w39b).
+        let ok = draft_vocab_plan(&argv(&[
+            "draft-vocab",
+            "unused.lists",
+            &rows_oob,
+            "--vocab",
+            "300000",
+        ]))
+        .expect("effective bound admits 260000");
+        assert!(ok.1.base_seen >= 4);
+        // Trio presence: a duplicate-cat last-wins row erases `agent` (w22).
+        let rows_dup = dv_write(
+            &dir,
+            "dup.jsonl",
+            &format!(
+                "{{\"cat\":\"agent\",\"cat\":\"code\",\"ids\":[10]}}\n{}",
+                dv_tiny_rows(&[1000, 1001])
+                    .lines()
+                    .filter(|l| !l.contains("\"cat\":\"code\"") && !l.contains("\"cat\":\"agent\""))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            ),
+        );
+        let fail = draft_vocab_plan(&argv(&["draft-vocab", "unused.lists", &rows_dup]))
+            .expect_err("dup key erases agent");
+        assert_eq!(fail.rc, 1);
+        assert!(fail.lines[0].contains("no rows of category agent"));
+        // Absent stream warns first, then kills (w13).
+        let rows_fr = dv_write(
+            &dir,
+            "nofrench.jsonl",
+            &dv_tiny_rows(&[1000, 1001])
+                .lines()
+                .filter(|l| !l.contains("\"cat\":\"chat-fr\""))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        );
+        let fail = draft_vocab_plan(&argv(&["draft-vocab", "unused.lists", &rows_fr]))
+            .expect_err("absent stream");
+        assert_eq!(fail.rc, 1);
+        assert!(fail
+            .lines
+            .iter()
+            .any(|l| l == "draft-vocab: list fr: the base holds 5 ids, fewer than its 48000"));
+        assert_eq!(
+            fail.lines.last().unwrap(),
+            "draft-vocab: no rows of category chat-fr (list fr)"
+        );
     }
 
     #[test]

@@ -1,0 +1,18 @@
+draft-vocab: list en: the base holds 5 ids, fewer than its 48049
+draft-vocab: list ar: the base holds 5 ids, fewer than its 32000
+draft-vocab: list de: the base holds 5 ids, fewer than its 48000
+draft-vocab: list es: the base holds 5 ids, fewer than its 48000
+draft-vocab: list fr: the base holds 5 ids, fewer than its 48000
+draft-vocab: list hi: the base holds 5 ids, fewer than its 32000
+draft-vocab: list id: the base holds 5 ids, fewer than its 48000
+draft-vocab: list it: the base holds 5 ids, fewer than its 48000
+draft-vocab: list ja: the base holds 5 ids, fewer than its 32000
+draft-vocab: list ko: the base holds 5 ids, fewer than its 48000
+draft-vocab: list pt: the base holds 5 ids, fewer than its 48000
+draft-vocab: list ru: the base holds 5 ids, fewer than its 48000
+draft-vocab: list th: the base holds 5 ids, fewer than its 40000
+draft-vocab: list tr: the base holds 5 ids, fewer than its 48000
+draft-vocab: list vi: the base holds 5 ids, fewer than its 32000
+draft-vocab: list zh: the base holds 5 ids, fewer than its 24000
+draft-vocab: list code: the base holds 5 ids, fewer than its 48049
+draft-vocab: cannot write dv5-out/nope/x.lists

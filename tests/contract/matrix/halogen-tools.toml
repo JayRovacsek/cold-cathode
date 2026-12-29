@@ -9,9 +9,12 @@
 #   runs/port-new = this port, TRANSCRIPT-ref0223.md = the byte-level
 #   transcript of the original 174; the 14 probe-parity cases appended
 #   2026-12-15 are enumerated in vocab_probe.sh/vocab_probe2.sh;
-#   compare.sh ref0223 port-new is the parity check — currently
-#   187/188 identical, the single holdout being the deferred
-#   draft-vocab taxonomy case below). Historical probes for the v0.20.5-era
+#   compare.sh ref0223 port-new is the parity check — as of the 2026-12-29
+#   draft-vocab/paired re-base the taxonomy holdout is retired: the wave-5
+#   probe ladder (.tmp/tools-parity/{mk-dv-probes5.mjs,probe-dv5.sh}) drives
+#   46 discriminating cases at 44/46 byte parity (the two residuals — pool
+#   word ordering under adversarial trio topologies — stay honestly deferred
+#   below). Historical probes for the v0.20.5-era
 #   contract live in docs/analysis/evidence/halogen-tools/cli-probes.txt.
 #
 # Fixtures: files under crates/cc-halogen-tools/contract-fixtures/ are
@@ -598,6 +601,60 @@ mode = "paired"
 spec = "Flag table — paired (length mismatch → stdout `WARNING: lengths differ (N / M); using K`, truncation to min, quartile re-bucketing [RV])"
 args = ["paired", "@repo/crates/cc-halogen-tools/contract-fixtures/pa.bin", "@repo/crates/cc-halogen-tools/contract-fixtures/pb-short.bin"]
 
+[[case]]
+name = "paired-nonfinite-inf-vs-zeros"
+mode = "paired"
+spec = "Flag table — paired (an infinite arm diverges through the plain-IEEE comparator: the prose render names the band/quartile headings with the signed-inf cells and zero-count buckets suppress, exit 0 [RV — non-finite class, re-based 2026-12-29])"
+args = ["paired", "@repo/crates/cc-halogen-tools/contract-fixtures/nf-inf.bin", "@repo/crates/cc-halogen-tools/contract-fixtures/nf-zeros.bin"]
+
+[[case]]
+name = "paired-nonfinite-inf-vs-zeros-json"
+mode = "paired"
+spec = "Flag table — paired (--json renders every non-finite statistic as `null` while keeping the original quartile numbering, exit 0 [RV — non-finite class, re-based 2026-12-29])"
+args = ["paired", "@repo/crates/cc-halogen-tools/contract-fixtures/nf-inf.bin", "@repo/crates/cc-halogen-tools/contract-fixtures/nf-zeros.bin", "--json"]
+
+[[case]]
+name = "paired-nonfinite-pnan-vs-nnan"
+mode = "paired"
+spec = "Flag table — paired (positive-NaN vs quiet-NaN arms are indistinguishable to the comparator — every delta is a NaN tie, render order preserved, exit 0 [RV — non-finite class, re-based 2026-12-29])"
+args = ["paired", "@repo/crates/cc-halogen-tools/contract-fixtures/nf-pnan.bin", "@repo/crates/cc-halogen-tools/contract-fixtures/nf-nnan.bin"]
+
+[[case]]
+name = "paired-nonfinite-pnan-vs-nnan-json"
+mode = "paired"
+spec = "Flag table — paired (--json on the NaN-tie roster: all-null statistics fields, exit 0 [RV — non-finite class, re-based 2026-12-29])"
+args = ["paired", "@repo/crates/cc-halogen-tools/contract-fixtures/nf-pnan.bin", "@repo/crates/cc-halogen-tools/contract-fixtures/nf-nnan.bin", "--json"]
+
+[[case]]
+name = "paired-nonfinite-mix-vs-zeros"
+mode = "paired"
+spec = "Flag table — paired (a mixed finite/infinite roster exercises the per-cell printf-word formatter across signs and infinities in one comparison, exit 0 [RV — non-finite class, re-based 2026-12-29])"
+args = ["paired", "@repo/crates/cc-halogen-tools/contract-fixtures/nf-mix.bin", "@repo/crates/cc-halogen-tools/contract-fixtures/nf-zeros.bin"]
+
+[[case]]
+name = "paired-nonfinite-mix-vs-zeros-json"
+mode = "paired"
+spec = "Flag table — paired (--json on the mixed roster: null-for-non-finite plus exact finite cells, exit 0 [RV — non-finite class, re-based 2026-12-29])"
+args = ["paired", "@repo/crates/cc-halogen-tools/contract-fixtures/nf-mix.bin", "@repo/crates/cc-halogen-tools/contract-fixtures/nf-zeros.bin", "--json"]
+
+[[case]]
+name = "paired-nonfinite-short-arm"
+mode = "paired"
+spec = "Flag table — paired (an 8-byte non-finite arm against a 16-byte zeros arm: length-mismatch truncation composes with the non-finite rendering, exit 0 [RV — non-finite class, re-based 2026-12-29])"
+args = ["paired", "@repo/crates/cc-halogen-tools/contract-fixtures/nf2-inf.bin", "@repo/crates/cc-halogen-tools/contract-fixtures/nf-zeros.bin"]
+
+[[case]]
+name = "paired-nonfinite-short-arm-json"
+mode = "paired"
+spec = "Flag table — paired (--json on the truncated non-finite pair, exit 0 [RV — non-finite class, re-based 2026-12-29])"
+args = ["paired", "@repo/crates/cc-halogen-tools/contract-fixtures/nf2-inf.bin", "@repo/crates/cc-halogen-tools/contract-fixtures/nf-zeros.bin", "--json"]
+
+[[case]]
+name = "paired-nonfinite-tied-zeros"
+mode = "paired"
+spec = "Flag table — paired (two identical zeros rosters: the all-tied baseline against which the divergent arms are read, exit 0 [RV — non-finite class, re-based 2026-12-29])"
+args = ["paired", "@repo/crates/cc-halogen-tools/contract-fixtures/nf-zeros.bin", "@repo/crates/cc-halogen-tools/contract-fixtures/nf-zeros.bin"]
+
 # ---------------------------------------------------------------------------
 # head-dump — required-trio gate, rows HKR1 magic; body deferred
 # ---------------------------------------------------------------------------
@@ -903,10 +960,184 @@ args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contr
 [[case]]
 name = "draft-vocab-taxonomy"
 mode = "draft-vocab"
-spec = "Deferred depths (the multilingual list arithmetic below category presence — `list en/ar … fewer than its 48049/32000` and the chat-ar requirement — is captured but not deciphered; the port stops silently at exit 1)"
+spec = "Flag table — draft-vocab (three-category roster → `list en`/`list ar` shortfall warnings against the shared base of 6, then the fatal `no rows of category chat-ar (list ar)`, exit 1 [RV — wave-5 promoted 2026-12-29])"
 args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-cat3.jsonl"]
+
+[[case]]
+name = "draft-vocab-writer-golden"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (the full writer law on a 19-row roster: 17 shortfall warnings, HGDVOC1 container — added run ++ agent/code/chat-en pool ++ per-stream deltas — and the stdout summary with its sha256/npool/base_seen/rows_in/dump_rows counters, exit 0 [RV — byte-pinned golden, wave-5 w1])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-tinybase.jsonl"]
+
+[[case]]
+name = "draft-vocab-version-stamp"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (`--vocab-id 7` stamps the container header version 2 / vocab_id 7 — nonzero ids flip the version byte, zeros leave it 1 [RV — wave-5 w4–w6])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-tinybase.jsonl", "--vocab-id", "7"]
+
+[[case]]
+name = "draft-vocab-unknown-option"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (an unrecognised `--word` → `draft-vocab: unknown option --bogus` + the usage block, exit 2 [RV — wave-5 w29])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-cat3.jsonl", "--bogus"]
+
+[[case]]
+name = "draft-vocab-added-dangling"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (a value flag starved of its partner word refuses as an unknown option, exit 2 [RV — wave-5 w30])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-cat3.jsonl", "--added"]
+
+[[case]]
+name = "draft-vocab-added-zero-width"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (a zero-width added range is refused: admission needs lo < hi as u64, exit 2 with the parsed pair echoed [RV — wave-5 w8])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-cat3.jsonl", "--added", "248050:248050"]
+
+[[case]]
+name = "draft-vocab-added-reversed"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (a reversed range refuses — the u64 comparison fails lo < hi, exit 2 [RV — wave-5 w34])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-cat3.jsonl", "--added", "248077:248044"]
+
+[[case]]
+name = "draft-vocab-added-negative"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (a negative lo wraps huge as u64 and refuses; the message echoes the PARSED pair, exit 2 [RV — wave-5 w42])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-cat3.jsonl", "--added", "-1:5"]
+
+[[case]]
+name = "draft-vocab-vocab-junk"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (`--vocab xyz` parses to 0 under C prefix semantics, so the DEFAULT added pair falls outside the vacated vocabulary — the substituted-pair message names the defaults, exit 2 [RV — wave-5 w11])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-cat3.jsonl", "--vocab", "xyz"]
+
+[[case]]
+name = "draft-vocab-vocab-prefix-bound"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (`--vocab 12x34` parses as 12: the in-12 added pair passes the gate and the row-id bound becomes the EFFECTIVE vocabulary — id 1000 now refuses, exit 1 [RV — wave-5 discriminator + w39a/w39b])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-tinybase.jsonl", "--vocab", "12x34", "--added", "5:10"]
+
+[[case]]
+name = "draft-vocab-not-json-object"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (a line whose first non-whitespace token is not `{` → `a line is not a JSON object`, exit 1 [RV — wave-5 w16/w37])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-notjson.jsonl"]
+
+[[case]]
+name = "draft-vocab-top-array"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (a top-level `[` array shares the not-an-object class, exit 1 [RV — wave-5 w37])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-toparray.jsonl"]
+
+[[case]]
+name = "draft-vocab-trailing-comma"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (a trailing comma before `}` is a structural break → `expected a string`, exit 1 [RV — wave-5 w21])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-trailingcomma.jsonl"]
+
+[[case]]
+name = "draft-vocab-bool-id"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (a bare `true` element → `\"ids\" holds a non-integer`, exit 1 [RV — wave-5 w36])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-boolid.jsonl"]
+
+[[case]]
+name = "draft-vocab-null-ids"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (an `ids` value of null → `\"ids\" is not an array`, exit 1 [RV — wave-5 w17])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-nullids.jsonl"]
+
+[[case]]
+name = "draft-vocab-float-id"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (a float-shaped element `1000.5` → `bad \"ids\" array`, exit 1 [RV — wave-5 w19/t1])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-floatid.jsonl"]
+
+[[case]]
+name = "draft-vocab-sci-id"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (scientific notation `1e3` shares the bad-array class, exit 1 [RV — wave-5 w19])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-sciid.jsonl"]
+
+[[case]]
+name = "draft-vocab-negative-id"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (a negative literal renders through the signed 32-bit reinterpretation — `id -1000 outside the vocabulary`, exit 1 [RV — t3])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-negid.jsonl"]
+
+[[case]]
+name = "draft-vocab-wrap-id"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (2^32−1 folds through the low-32 funnel to `id -1`, exit 1 [RV — wave-5 w24])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-wrapid.jsonl"]
+
+[[case]]
+name = "draft-vocab-sentinel-id"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (a literal above i64::MAX becomes the u64::MAX ERANGE sentinel — still `id -1`, exit 1 [RV — probe-lit pair; wave-5 w25])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-sentinel.jsonl"]
+
+[[case]]
+name = "draft-vocab-numcat"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (a non-string `cat` value → `expected a string`, exit 1 [RV — dv-numcat witness, re-based])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-numcat.jsonl"]
+
+[[case]]
+name = "draft-vocab-nested-object-id"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (an object element inside `ids` → `\"ids\" holds a non-integer` even with a comma-bearing string beside it — the scanner is string-aware, exit 1 [RV — dv-nested witness])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-nested.jsonl"]
+
+[[case]]
+name = "draft-vocab-gzip-rows"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (a `1f 8b`-headed rows file → `<path> is gzip: gunzip it first`, exit 1 — file-level, before any line parses [RV — wave-5 w27/p12])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-gzip.jsonl.gz"]
+
+[[case]]
+name = "draft-vocab-empty-roster"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (a zero-byte roster refuses at the trio gate naming chat-en first, exit 1 [RV — wave-5 w15])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-emptyroster.jsonl"]
+
+[[case]]
+name = "draft-vocab-dupkey-lastwins"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (duplicate `cat` keys are LAST-wins: the row registers `code`, erasing `agent` → trio fatal naming agent, exit 1 [RV — wave-5 w22])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-dupkey.jsonl"]
+
+[[case]]
+name = "draft-vocab-bound-effective"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (id 260000 refuses under the default 248320 vocabulary, exit 1 [RV — wave-5 w39a])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-bound260.jsonl"]
+
+[[case]]
+name = "draft-vocab-bound-widened"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (`--vocab 300000` admits 260000 — the bound is the effective vocabulary, and the refusal moves on to the trio gate, exit 1 [RV — wave-5 w39b])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-bound260.jsonl", "--vocab", "300000"]
+
+[[case]]
+name = "draft-vocab-cannot-write"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (an OUT under a missing directory: all shortfall warnings print first, then `cannot write <path-as-given>`, exit 1, nothing on stdout [RV — wave-5 w38])"
+args = ["draft-vocab", "@tmp/dv-nodir/x.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-tinybase.jsonl"]
+
+[[case]]
+name = "draft-vocab-oob-topword"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (the id AT the nominal bound — 248320, the first outlaw word — refuses with the positive render, exit 1 [RV — baseline-change item 4 witness, re-based])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-oob-id.jsonl"]
+
+[[case]]
+name = "draft-vocab-pool-order-residual"
+mode = "draft-vocab"
+spec = "Deferred depths (pool WORD ordering under adversarial trio topologies — multi-row categories (wave-5 w3/d3/d4), six-figure group magnitudes (w39b), and review-surfaced SINGLETON trios (agent {10}/code {8} reorder to 8,10 deterministically) — permutes beyond the ag→code→chat-en insertion model; 44/46 of the ladder are byte-exact and the two outliers' summaries/counters all match, only the container words differ. Captures + the libstdc++- Hashtable simulation live in .tmp/tools-parity/ (sim-hashtable.mjs, ref-captures/dv5ref).)"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/.tmp/tools-parity/dv5-probes/w3-multirow.jsonl"]
 deferred = true
-reason = "multilingual-list-taxonomy-not-deciphered"
+reason = "pool-word-ordering-container-internals-unmodelled"
 
 # ---------------------------------------------------------------------------
 # head-calibrate — FILE + --out gate (the rounds brackets are honest),

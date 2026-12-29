@@ -1,0 +1,46 @@
+w1-base	@P@/w1-base.jsonl
+w2-order-independent	@P@/w2-order-independent.jsonl
+w3-multirow	@P@/w3-multirow.jsonl
+w4-vocabid0	@P@/w1-base.jsonl	--vocab-id	0
+w5-vocabid1	@P@/w1-base.jsonl	--vocab-id	1
+w6-vocabid7	@P@/w1-base.jsonl	--vocab-id	7
+w7-added-small	@P@/w1-base.jsonl	--added	248000:248010
+w8-added-zero	@P@/w1-base.jsonl	--added	248050:248050
+w9-added-collide	@P@/w1-base.jsonl	--added	1000:1002
+w10-added-junk	@P@/w1-base.jsonl	--added	abc:def
+w11-vocab-junk	@P@/w1-base.jsonl	--vocab	xyz
+w12-vocab-small-bound	@P@/w13-bound-top.jsonl	--vocab	5000
+w13-missing-fr	@P@/w4-missing-fr.jsonl
+w14-no-trio-plain	@P@/w5-no-trio-plain.jsonl
+w15-empty-file	@P@/w6-empty-file.jsonl
+w16-junk-line	@P@/w6b-junk-line.jsonl
+w17-null-ids	@P@/w7-nullet.jsonl
+w18-missing-ids-key	@P@/w8-missing-ids-key.jsonl
+w19-sci-id	@P@/w9-sci-id.jsonl
+w20-object-id	@P@/w10-two-good-one-bad.jsonl
+w21-trailing-comma	@P@/w11-trailing-comma.jsonl
+w22-dupkey	@P@/w12-dupkey.jsonl
+w23-bound-over	@P@/w14-bound-over.jsonl
+w24-wrap-4g	@P@/w15-wrap.jsonl
+w25-i64max	@P@/w16-i64max.jsonl
+w26-two-files	@P@/w17a-part-a.jsonl	@P@/w17b-part-b.jsonl
+w27-second-gz	@P@/w17a-part-a.jsonl	@P@/w18-b-gz.jsonl.gz
+w28-cannot-write	@P@/w1-base.jsonl	@O@/nodir/x.lists
+w29-unknown-opt	@P@/w1-base.jsonl	--bogus
+w30-added-noval	@P@/w1-base.jsonl	--added
+w31-full	@P@/w19-full.jsonl
+w32-full-minus1	@P@/w20-full-minus1.jsonl
+w33-full-de-delta	@P@/w21-full-de-delta.jsonl
+w34-added-reversed	@P@/w1-base.jsonl	--added	248077:248044
+w35-blank-middle	@P@/w22-blank-middle.jsonl
+w36-bool-id	@P@/w23-bool-id.jsonl
+w37-top-array	@P@/w24-top-array.jsonl
+w38-badout	@P@/w1-base.jsonl
+w39a-eff-bound-default	@P@/w25-eff-bound.jsonl
+w39b-eff-bound-vocab	@P@/w25-eff-bound.jsonl	--vocab	300000
+w40-vocab-prefix	@P@/w1-base.jsonl	--vocab	12x34	--added	10:20
+w41-vocabid-junk	@P@/w1-base.jsonl	--vocab-id	x
+w42-added-neg-lo	@P@/w1-base.jsonl	--added	-1:5
+w43-added-neg-hi	@P@/w1-base.jsonl	--added	5:-1
+w44-mixed-oob-string	@P@/w26-mixed.jsonl
+w45-null-element	@P@/w27-nul-lelem.jsonl

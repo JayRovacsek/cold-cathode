@@ -1,0 +1,12 @@
+A        mean NLL inf  PPL inf   (4 tokens)
+B        mean NLL 0.00000  PPL 1.0000
+paired B-A: mean -inf nats  t = +nan  95% CI [-nan, -nan]  PPL ratio 0.00000  B better on 2 / worse on 0 / tied 2
+  band             n   A NLL   B NLL   paired diff      t
+  [     0,     4)      4   inf   0.0000   -inf   +nan
+  NLL quartile (by A's own NLL; regression to the mean puts a small spurious
+   gain in the high quartiles, measured at 0.002 nats t 6 on arms that are identical)
+  NLL quartile      n   A NLL   B NLL     diff        t
+  Q1                   1   0.0000   0.0000   +0.00000   +nan
+  Q2                   1   0.0000   0.0000   +0.00000   +nan
+  Q3                   1   1.0000   0.0000   -1.00000   +nan
+  Q4                   1   inf   0.0000   -inf   +nan

@@ -1,0 +1,7 @@
+draft-vocab: unknown option --bogus
+usage: halogen-tools draft-vocab OUT.lists ROWS.jsonl... [--vocab-id N] [--added FIRST:END] [--vocab V]
+  ROWS: JSON lines with "cat" and "ids" (a model's own replies; plain text, gunzip first)
+  --vocab-id N  write version 2 naming vocabulary N (1 = the 248,320-id Qwen3.8 / Qwen4 vocabulary);
+                default version 1 (no tag), what every engine before it reads
+  --added A:B   the added tokens [A, B) that lead every list (default 248044:248077)
+  --vocab V     the vocabulary size (default 248320)

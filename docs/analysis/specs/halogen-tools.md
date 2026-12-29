@@ -632,36 +632,106 @@ Hessians/MoE dump body needs a real corpus + checkpoint — deferred.
 
 ## Flag table — `draft-vocab`
 
-Gate and validation order ([RV], cases 105–109/123–128):
+Full behavioural port as of the 2026-12-29 re-base (Ghidra handler
+`FUN_0702bc30`; black-box confirmation via the wave-5 probe ladder —
+46 discriminating cases, 44/46 byte-exact; see "Deferred depths" for the
+two container-ordering outliers). Pipeline order:
 
-1. OUT.lists positional + at least one ROWS.jsonl positional; breach → the
-   six-line usage block, exit 2.
-2. `--added FIRST:END` syntax: both sides must be integers; a malformed
-   value (e.g. `z`) → the usage block, exit 2 (note: `--vocab-id x` is
-   **not** gate-validated — junk values flow through to the rows stage).
-3. Effective added range vs effective vocabulary (defaults `248044:248077` /
-   `248320`): hi > vocab → `draft-vocab: --added <lo>:<hi> is outside the
-   vocabulary` (the message prints the **substituted** pair — with
-   `--vocab 100` it names the defaults), exit 2.
-4. Rows files, in argv order: open failure → `draft-vocab: cannot open
-   <path>`, exit **1** (not 2). Line-wise structural parse, 1-based line
-   numbers: a line whose first token after `{` is not a quoted string →
-   `draft-vocab: <path> line <N>: expected a string`; an object missing the
-   `cat` or `ids` keys → `draft-vocab: <path> line <N>: a row needs "cat"
-   and "ids"`; both exit 1. Unterminated objects and non-string `cat` values
-   are unprobed (the port folds them into the nearest observed class —
-   deferred).
-5. Category presence, in the order `chat-en`, `code`, `agent`: first
-   missing → `draft-vocab: no rows of category <cat> (the base needs chat-en,
-   code and agent)`, exit 1.
+1. **Argument scan.** `-h`/`--help`/no positionals → the six-line usage
+   block, exit 2. An unrecognised `--word`, **or a value flag starved of
+   its partner word** (a dangling `--added`), →
+   `draft-vocab: unknown option <word>` + usage, exit 2. The first
+   positional is OUT, the rest are rows files (≥1 required).
+2. **Numeric options** parse with C-`strto LL` prefix semantics — the junk
+   suffix is discarded (`--vocab 12x34` → 12; `--vocab-id x` → 0) and the
+   `--added` halves echo as the **parsed** integers. A colon-less
+   `--added` value is a syntax refusal (usage, exit 2). Admission needs
+   `(u64)lo < (u64)hi && (u64)hi <= (u64)vocab`, so zero-width (w8),
+   reversed (w34) and negative (w42/w43) ranges refuse with
+   `draft-vocab: --added <lo>:<hi> is outside the vocabulary`, exit 2 —
+   with `--vocab xyz` the message names the **default** pair against the
+   vacated vocabulary.
+    The vocabulary ITSELF funnels through the same low-32-bit
+    reinterpretation as row ids (`--vocab 4294967296` acts as 0,
+    `--vocab 5000000000` as 705032704 — [RV] 2026-12-29 review battery;
+    the writer's `as u32` container field is thereby an identity).
+3. **Rows files, in argv order**: unreadable → `cannot open <path>`, exit
+   **1**; a `1f 8b` head → `<path> is gzip: gunzip it first`, exit 1
+   (file-level, before any line). Interior blank lines are inert. Per line
+   (1-based numbers, `draft-vocab: <path> line <N>: ` prefix), the first
+   defect wins: non-`{` head → `a line is not a JSON object`; structural
+   break (missing colon, trailing comma, non-string `cat`) →
+   `expected a string`; absent `cat`/`ids` key → `a row needs "cat" and
+   "ids"`; non-array `ids` (scalar/null/object) → `"ids" is not an array`;
+   string/object/bool/null element → `"ids" holds a non-integer`;
+   float-shaped element (`1000.5`, `1e3`) → `bad "ids" array` — all exit
+   1. Comma GAPS inside `ids` are refused as `"ids" holds a non-integer`
+   (`[10,]`, `[,10]`, `[,,10]`); interior whitespace or a trailing sign is
+   `bad "ids" array` (`[10 11]`, `[1<TAB>0]`, `[10+]`); space/TAB/CR
+   SURROUNDING a segment trims inertly (`[ 10 ,␍20 ]` admits both members);
+   a wholly-empty (or whitespace-only) span is the zero-member form.
+   [RV] 2026-12-29 review battery. Duplicate `cat` keys are **last-wins**.
+   Structure is validated for the whole array before any range check runs
+   on its elements.
+4. **Row-id gate**: each element folds through the low-32-bit funnel
+   (2³² and 2⁴⁰ admit as id 0); literals above `i64::MAX` become the
+   `u64::MAX` ERANGE sentinel. Membership requires
+   `low32 < effective --vocab` (the bound is the substituted vocabulary,
+   not a fixed 248320: 260000 refuses by default, admits under
+   `--vocab 300000`). Violations print the value through the signed 32-bit
+   reinterpretation — `4294967295` → `-1`, 2⁶³-sentinel → `-1` — and abort
+   with `id <n> outside the vocabulary`, exit 1, before any warning.
+5. **Trio presence** (`chat-en`, `code`, `agent`, declaration order; key
+   presence only — empty id lists still qualify): first miss →
+   `no rows of category <cat> (the base needs chat-en, code and agent)`,
+   exit 1.
+6. **Stream loop** over the seventeen streams `en, ar, de, es, fr, hi, id,
+   it, ja, ko, pt, ru, th, tr, vi, zh, code`. Each iteration first prints
+   the informational shortfall `list <L>: the base holds <N> ids, fewer
+   than its <R>` when the shared pool N is under the stream's requirement
+   R — `en/code 48049`, `ar/hi/ja/vi 32000`, `de/es/fr/id/it/ko/pt/ru/tr
+   48000`, `th 40000`, `zh 24000` — and only then, if the stream's own
+   `chat-<L>` category never appeared, the fatal `no rows of category
+   chat-<L> (list <L>)`, exit 1 (the warning prints **before** the
+   fatality for the same stream). The plain `code` category feeds the
+   shared pool but does **not** satisfy the `code` stream.
+7. **Shared pool** — a TWO-PHASE membership model ([RV] 2026-12-29 review
+   battery; the shipped 795 612 B production asset is repeat-heavy for
+   exactly the second phase's reason): phase one is an insertion-ordered
+   set — the added run `[A,B)` first, then the trio groups in **agent →
+   code → chat-en** order (file order irrelevant — reversing the rows file
+   yields byte-identical output) — with global first-wins dedup, so added
+   ids colliding with trio members *delete* the trio copies from the base
+   count (w9). That membership then FREEZES: each stream block appends
+   every member absent from the frozen base **without cross-stream dedup**
+   — ids shared between language streams keep their multiplicity in the
+   payload (twelve languages sharing one id append twelve words and lift
+   the matching `extra_rows` counters; a stream member colliding with a
+   trio member is pruned). Unprobed within this law: duplicate tokens
+   INSIDE one stream block, and stream-vs-added-run pruning direction.
+8. **Writer**: `HGDVOC1\0` header — version 2 iff `--vocab-id != 0`,
+   vocabulary, `npool` = total payload words, 17 streams, vocab_id,
+   reserved 0 — then the payload words, then a 17×32-byte trailing index
+   (name NUL-padded to 16, `a`, `b`, `c`, `d`=0). `a` = declared capacity:
+   `R + added_n` when the stream's shortfall never fired, else
+   `added_n + base_seen`; `b`/`c` = the payload-word offset/length of that
+   stream's newly inserted members, collapsing to `0,0` when it added
+   nothing. Stdout summary (exact key order, trailing newline): `file`
+   echoed verbatim, sha256/bytes, header scalars, `npool`, `base_seen`,
+   `rows_in` = Σ id **tokens**, `dump_rows` = lines parsed, and per-list
+   `{rows: a+c, base_rows: a, extra_rows: c}`. Unwritable OUT → after all
+   warnings, `cannot write <path-as-given>`, exit 1, nothing on stdout.
 
-Below presence lies the multilingual list arithmetic (captured: `list en:
-the base holds 6 ids, fewer than its 48049`, `list ar: … 32000`,
-`no rows of category chat-ar (list ar)` for a three-category input) — the
-taxonomy is not deciphered; the port stops silently at exit 1 there, which
-coincides with the observed refusal class but not with the captured
-wording. Deferred; the matrix lists the case as deferred for exactly this
-reason.
+Unprobed corners documented rather than guessed: CRLF line tails, escapes
+inside `cat` strings, values beyond 2⁶⁴ in `ids`, absurdly wide added
+ranges (the reference materialises them too), and the reference's own
+class for a truncated structural end (`[10` unterminated array — the
+reference answered `bad "ids" array` once; not generalised, the port folds
+it to `expected a string`), and the reference's resource behaviour at
+extreme vocabulary magnitudes: once list-building is actually reached the
+reference dies of `std::bad_alloc` for vocab ≥ 2³¹ (observed 2026-12-29
+under a 3 GB cap; the earlier fast probes never cleared the trio gate),
+where the port completes promptly — documented, not mirrored.
 
 ## Flag table — `head-calibrate`
 
@@ -758,11 +828,11 @@ Every behaviour this port cannot assert on this host, with its named reason
 | HKR1 / HKP1 / HPB container formats and the `head-dump`/`head-rounds`/`route-count` bodies; route-count buckets-magic wording (deliberately not invented); calibrate `.st` acceptance threshold above 14 bytes | no writer/reader for these containers exists on this host | captures 78–79/83/94/103 |
 | `gguf-type` `general.file_type` printing | needs a real model GGUF with the metadata KV section; the reference is silent for every minimal/wrong input | captures 96–99 |
 | `head-calibrate` cost-rule fitting; `head-extract` checkpoint extraction; `head-rounds` sampling-knob semantics | need real heads/logs/checkpoints + GPU | captures 113/116/129 |
-| `draft-vocab` multilingual list taxonomy (`list en/ar … 48049/32000`, `chat-ar`), `--vocab-id` consumption semantics, rows-JSON deep parsing (nesting, escapes, unterminated objects, non-string `cat`) | taxonomy not deciphered from black-box probes; the port stops silently at the observed exit-1 class | capture 158; spec "Flag table — draft-vocab" |
+| `draft-vocab` pool-**word ordering** under adversarial trio topologies — multi-row categories (wave-5 w3/d3/d4), six-figure group magnitudes (w39b), and — surfaced by the 2026-12-29 review battery — even SINGLETON trios (`agent {10}`/`code {8}` emit `8, 10` in the reference container against the port's insertion order; deterministic across repeats) — permute beyond the agent→code→chat-en insertion model; the outlier containers differ in payload words only (summaries, counters, index geometry and all 44 other ladder cases are byte-exact, including the dense 48 049-id full-satisfaction regime) | container-internal table layout (libstdc++-family hash ordering resisted exact simulation — six permutations checked, none fits both w1 and w39b); documented rather than guessed | `docs/analysis/evidence/halogen-tools/draft-vocab/` (`sim-hashtable.mjs`, captures `w3-multirow`/`w39b-eff-bound-vocab`) |
 | `niah` live vocabulary-overflow case (the scan law is now proven LIVE twice over — `ppl`'s junction with central `junk.bin` and the niah probe files; the matrix's *niah-side* fixture would still need an ids path embedded inside the manifest — not expressible portably under the matrix schema); field-3+ semantics; interior-blank-line verdict; `--max-tok`/sequence-bound messages | fixture-schema limitation + unprobed semantics | captures 164/171/173; probe sweep `vocab_probe*.sh` |
 | Ids-scan corners: multi-violator ordering beyond the first offender, and the exact scan/message interplay on GPU-bearing hosts (trailing-partial-word equivalence is now WITNESSED for `ppl`: an 11-byte ids file `[7, 7] + 3 loose bytes` reaches the engine gate identically on both binaries — review probe 2026-12-29; the `niah` tail rides the same shared scan function) | remaining corners unprobed on already-asserted surfaces | probe sweep 2026-12-15; review probe 2026-12-29 (`.tmp/review-tools-0.22.3/probes`, case Q_tail11) |
 | `ppl`/`niah` post-gate engine behaviour (`ppl: engine %s`, scoring lines, reference dumps, `PPL %.4f (mean NLL …)` prose) | needs a GPU and a real `.hgn` | "Engine gate and GPU dependence" |
-| `paired` label propagation into rendered prose, multi-band segmentation, singular `problem` wording, JSON string escaping; **non-finite score classes** — probed 2026-12-29 with crafted ±inf/NaN f32 word pairs: the reference prints C-style `nan`/`-nan`/`+nan`/`inf` tokens in mean/CI/band renderings, SUPPRESSES zero-count quartile rows, and applies its own NaN tie/comparator and A-B vs B-A direction semantics, where the port prints Rust-style `NaN`, emits empty quartile rows and flips the direction — divergent, and out of conservative scope to reimplement (every finite-input class, including the harness's junk-arms case, remains byte-identical) | probed-and-divergent corners of already-asserted surfaces | captures 70/143/150; review probes 2026-12-29 (`.tmp/review-tools-0.22.3/probes`, `pn_*`/`nn_*` captures) |
+| `paired` label propagation into rendered prose, multi-band segmentation, singular `problem` wording, JSON string escaping — the **non-finite score classes are retired** as of 2026-12-29: the port now implements the reference's plain-IEEE comparator (`d<0` better / `d>0` worse / else tied, NaN ties to input order), the unified printf-word cell formatter (C-style `inf`/`-inf`/`nan` renderings, signed rendering laws pinned by capture), JSON `null` for every non-finite field, informational-band interpolation and zero-count quartile suppression in both prose and JSON — 16/16 crafted divergence cases byte-identical across all three output channels | remaining corners are label/band machinery beyond the non-finite re-base | `docs/analysis/evidence/halogen-tools/paired-nonfinite/`; captures 70/143/150 |
 | Environment-variable claims (`HALOGEN_*` engine internals) and the stripped-symbol/ABI table | carried over from the v0.18.21 REA analysis; not re-derived in this bump | "Environment variables", "Artifact identity" |
 
 ## Evidence
@@ -773,8 +843,9 @@ Every behaviour this port cannot assert on this host, with its named reason
   `cases.tsv`-equivalent case table inline, `runs/ref0223/` (188 reference
   invocations), `runs/port-new/` (the port under the same harness),
   `runs/ref0205/` + `drift-ref.diff` (baseline contrast), the parity check
-  (`compare.sh ref0223 port-new`: 187/188 identical, sole holdout = the
-  deferred draft-vocab taxonomy case), `vocab_probe.sh`/`vocab_probe2.sh` +
+  (`compare.sh ref0223 port-new`: 187/188 identical — its sole holdout, the
+  deferred draft-vocab taxonomy case, was **retired** by the 2026-12-29
+  re-base below), `vocab_probe.sh`/`vocab_probe2.sh` +
   `vocabprobe/` (the 2026-12-15 ids-vocabulary/ordering forensics that
   corrected both the port and this spec), `TRANSCRIPT-ref0223.md` (byte-level
   transcript of the ORIGINAL 174 cases; the 14 appended probe-parity cases
@@ -787,6 +858,21 @@ Every behaviour this port cannot assert on this host, with its named reason
   byte-length/ golden-value unit tests, and (b) the committed fixtures in
   `crates/cc-halogen-tools/contract-fixtures/` (README.md: provenance,
   sizes, SHA-256s).
+- **2026-12-29 wave-5 re-base (durable bundle):**
+  [`evidence/halogen-tools/draft-vocab/`](../evidence/halogen-tools/draft-vocab/)
+  — the probe-ladder manifest and generators (`dv5-manifest.tsv`,
+  `mk-dv-probes5.mjs`, `probe-dv5.sh`, `diff-dv5.sh`, `screen-matrix.sh`,
+  `audit-tokens.mjs`, `sim-hashtable.mjs`), the reference/subject capture
+  summaries for all 46 ladder cases, the HGDVOC1 container decode notes
+  against the shipped production asset (`draft-vocab.lists.shipped`,
+  795 612 B) and the Ghidra anchor (REA analyse
+  `ev_48d31313ce61288b949d02ad787b9ea0efa472bd356b8cfd78ebebe0ccb3e578`,
+  handler decompile excerpt `dv-hot.c`).
+  [`evidence/halogen-tools/paired-nonfinite/`](../evidence/halogen-tools/paired-nonfinite/)
+  — the crafted ±inf/NaN arm generator (`mk-arms.rs`), the 16-case
+  subject-vs-reference parity transcripts and the rendering-law notes
+  (comparator semantics, cell formatter, JSON null policy, quartile
+  suppression).
 - `crates/cc-halogen-tools/contract-fixtures/README.md` — forged-HGN1,
   crafted-score and side-car fixture inventory.
 - Historical (v0.18.21/v0.20.5 eras):
@@ -800,9 +886,13 @@ Every behaviour this port cannot assert on this host, with its named reason
 
 ### Method and limitations
 
-- The 0.22.3 re-base is **black-box differential**: no new decompilation was
-  performed in this lane. `[D]` marks therefore carry their v0.18.21/
-  v0.20.5 provenance; everything re-probed on 0.22.3 is `[RV]`.
+- The 0.22.3 re-base is **black-box differential**, upgraded on
+  2026-12-29 for `draft-vocab` only: the handler `FUN_0702bc30` was
+  decompiled via REA/Ghidra 12.1.4 (snapshot-backed; see the wave-5
+  evidence bundle) and every claimed law is nonetheless re-proved by the
+  46-case probe ladder against the live reference. `[D]` marks elsewhere
+  carry their v0.18.21/v0.20.5 provenance; everything re-probed on 0.22.3
+  is `[RV]`.
 - The capture harness mirrors `crates/cc-contract-tests` exactly (emptied
   child environment plus PATH, identical argv both sides), and the port's
   parity check uses the harness's own normalisation rules
