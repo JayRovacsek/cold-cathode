@@ -13,6 +13,7 @@
   python3,
   rocmPackages,
   stdenv,
+  util-linux,
 }:
 let
   image = dockerTools.pullImage {
@@ -49,6 +50,7 @@ stdenv.mkDerivation {
   };
 
   buildInputs = [
+    (lib.getLib util-linux)
     rocmPackages.clr
     rocmPackages.hipblaslt
     gcc-unwrapped.lib
@@ -60,14 +62,17 @@ stdenv.mkDerivation {
     makeWrapper
   ];
 
-  # The 0.22.x image bundles its own XRT under /opt/xilinx/xrt, but the
-  # nixpkgs pin this flake uses (3ec6363…, 2026-10) has no `xrt-amdxdna`
-  # package (nor a plain `xrt` attribute), so this package does not vendor
-  # it — halogen-npu's libxrt_coreutil.so.2 stays tolerated as missing and
-  # NPU mode still relies on the host providing XRT on the loader path.
-  # Vendoring options (extract the image's /opt/xilinx/xrt, or bump the
-  # nixpkgs pin) are recorded as follow-ups in the full-plan decision log.
-  autoPatchelfIgnoreMissingDeps = "libxrt_coreutil.so.2";
+  # The matching GHCR image is the source of the closed engine binaries and
+  # the only distribution-channel copy of its AMD XRT 2.27.0 runtime available
+  # to this pinned nixpkgs. Keep those library bytes untouched so their SHA-256
+  # values continue to match the image's xrt.sha256 manifest. Run the hook's
+  # patcher only over explicitly named executables; its normal recursive walk
+  # would rewrite the vendored shared objects. The narrow exception stops the
+  # pass from rejecting halogen-npu, while the wrapper established below
+  # supplies the vendored directory and libuuid's Nix library output on
+  # LD_LIBRARY_PATH at runtime.
+  autoPatchelfIgnoreMissingDeps = [ "libxrt_coreutil.so.2" ];
+  dontAutoPatchelf = true;
 
   dontConfigure = true;
   dontStrip = true;
@@ -124,14 +129,32 @@ stdenv.mkDerivation {
     cp rootfs/usr/local/bin/halogen-tools $out/bin/halogen-tools
     cp rootfs/usr/local/bin/flash_serve-qwen4a3 $out/bin/flash_serve-qwen4a3
     cp rootfs/usr/local/bin/halogen-tools-qwen4a3 $out/bin/halogen-tools-qwen4a3
-    cp rootfs/usr/local/bin/halogen-npu $out/bin/halogen-npu
+    # Keep the image-owned NPU ELF byte-identical under libexec. The public
+    # bin/halogen-npu is a makeWrapper that supplies its XRT loader path.
+    cp rootfs/usr/local/bin/halogen-npu $out/libexec/halogen-npu.real
     cp rootfs/usr/local/bin/halogen-healthcheck $out/bin/halogen-healthcheck
-    chmod +w $out/bin/*
+    chmod +w $out/bin/* $out/libexec/halogen-npu.real
 
     # Tuning plan, draft vocab and NPU model pins.
     cp rootfs/opt/halogen/flash-tune.plan $out/opt/halogen/flash-tune.plan
     cp rootfs/opt/halogen/draft-vocab.lists $out/opt/halogen/draft-vocab.lists
     cp rootfs/opt/halogen/npu/models.txt $out/opt/halogen/npu/models.txt
+
+    # AMD XRT runtime, its pinned-content metadata, and its licence notices.
+    # Both image root prefixes used by the entrypoint's SHA-256 self-check are
+    # rewritten below, so an empty _hg_root resolves to this Nix output.
+    mkdir -p $out/opt/xilinx/xrt/lib
+    cp rootfs/opt/xilinx/xrt/lib/libxrt_core.so.2 \
+      $out/opt/xilinx/xrt/lib/libxrt_core.so.2
+    cp rootfs/opt/xilinx/xrt/lib/libxrt_coreutil.so.2 \
+      $out/opt/xilinx/xrt/lib/libxrt_coreutil.so.2
+    cp rootfs/opt/xilinx/xrt/lib/libxrt_driver_xdna.so.2 \
+      $out/opt/xilinx/xrt/lib/libxrt_driver_xdna.so.2
+    cp rootfs/opt/halogen/npu/xrt.sha256 $out/opt/halogen/npu/xrt.sha256
+    cp rootfs/opt/halogen/npu/xrt.version $out/opt/halogen/npu/xrt.version
+    mkdir -p $out/share/licenses/halogen-flash-server/npu
+    cp -a rootfs/licenses/npu/. \
+      $out/share/licenses/halogen-flash-server/npu/
 
     # Serving front-end and tooling (Python).
     cp -r rootfs/halogen/tools $out/share/halogen/tools
@@ -148,6 +171,7 @@ stdenv.mkDerivation {
       -e "s|/usr/local/bin/halogen-npu|$out/bin/halogen-npu|g" \
       -e "s|/usr/local/bin/halogen-healthcheck|$out/bin/halogen-healthcheck|g" \
       -e "s|/opt/halogen|$out/opt/halogen|g" \
+      -e "s|/opt/xilinx/xrt|$out/opt/xilinx/xrt|g" \
       -e "s|/halogen/tools|$out/share/halogen/tools|g" \
       -e "s|python3|${python3Env}/bin/python3|g" \
       $src/deploy/entrypoint.sh > $out/libexec/halogen-entrypoint.sh
@@ -167,6 +191,7 @@ stdenv.mkDerivation {
     makeWrapper $out/libexec/halogen-entrypoint.sh \
       $out/bin/halogen-flash-server \
       --prefix PATH : "${lib.getBin coreutils}/bin:${lib.getBin gawk}/bin:${lib.getBin gnugrep}/bin:${lib.getBin gnused}/bin:${python3Env}/bin" \
+      --prefix LD_LIBRARY_PATH : "${lib.getLib util-linux}/lib:${gcc-unwrapped.lib}/lib:$out/opt/xilinx/xrt/lib" \
       --run 'export HALOGEN_ARCH="''${HALOGEN_ARCH:-gfx1151}"' \
       --run 'export HIP_FORCE_DEV_KERNARG="''${HIP_FORCE_DEV_KERNARG:-1}"' \
       --run 'export HALOGEN_ATTN_FA="''${HALOGEN_ATTN_FA:-64}"' \
@@ -192,6 +217,25 @@ stdenv.mkDerivation {
       --run 'export PYTHONUNBUFFERED="''${PYTHONUNBUFFERED:-1}"' \
       --run 'export HF_HUB_OFFLINE="''${HF_HUB_OFFLINE:-1}"' \
       --run 'export TRANSFORMERS_VERBOSITY="''${TRANSFORMERS_VERBOSITY:-error}"'
+
+    # Patch the named ELFs only. This preserves the XRT payload's image
+    # digests while retaining the usual Nix-store RPATH repairs for the GPU
+    # engines. halogen-npu is handled through its explicit loader wrapper.
+    autoPatchelf -- \
+        $out/bin/flash_serve \
+        $out/bin/flash_serve-qwen4a3 \
+        $out/bin/halogen-tools \
+        $out/bin/halogen-tools-qwen4a3 \
+        $out/bin/halogen-healthcheck \
+        $out/libexec/halogen-npu.real
+
+    # This is the public NPU entry point used both by users and by the
+    # rewritten upstream entrypoint. Wrapping the untouched ELF keeps the
+    # runtime loader path deterministic whether the launcher or a standalone
+    # invocation wins.
+    makeWrapper $out/libexec/halogen-npu.real \
+      $out/bin/halogen-npu \
+      --prefix LD_LIBRARY_PATH : "${lib.getLib util-linux}/lib:${gcc-unwrapped.lib}/lib:$out/opt/xilinx/xrt/lib"
 
     patchShebangs $out/libexec $out/bin
 

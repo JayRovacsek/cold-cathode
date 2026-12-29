@@ -1,0 +1,38 @@
+== 0.22.3 ==
+ff7de5c2b9dcdca42843673279bb4b6b75b59a962bcb1a68125e1b58132792cb  $out/bin/flash_serve
+9aa5662869f7c61f10918aa3e5bd375bd06d5ccd28f273fc45a25f0e2ef18ef8  $out/bin/flash_serve-qwen4a3
+67f94590f992820a1ea3e7c1428a02c68d21091c623b39a72a8a6c16590aba97  $out/bin/halogen-flash-server
+3c6f02a24da895653e9e35ee316f212747f49e5bbfc8a7e419dc336849555ecc  $out/bin/halogen-healthcheck
+154d733a1cd706ec27ee5659b258f60afe84871fa53011f6d7c4fd42dbd7a675  $out/bin/halogen-npu
+bccd61bc66fbc81527bc5a372747b07acd03f032ea7b226acee45f2a7bf91d0d  $out/bin/halogen-tools
+92680d20b5861916ce29790702449bf7e574076e3bc0a06073f53fa785c96cb4  $out/bin/halogen-tools-qwen4a3
+277ae3fa6505b551b4b9f0c64ec803bb022aa6bc0c167632fa355ed1e9dac900  $out/libexec/halogen-entrypoint.sh
+3d0b6f3be790b64e67b9a66d0cc1103cda2ce2cfeb0977a68002c2a04991c5ee  $out/libexec/halogen-npu.real
+56fad67c5cd6464177fcd913b1b65fdfa0d66afa99fc0c6842634fffb3402527  $out/opt/xilinx/xrt/lib/libxrt_core.so.2
+7267014bf1f954a7f8ce9d3b4c1261b5c340ec050925ce6f1eada699dc701d8e  $out/opt/xilinx/xrt/lib/libxrt_coreutil.so.2
+4adc19ace3f8bcad2fbd5eb1964760d747c804111788f4c17e547d5ce961ec26  $out/opt/xilinx/xrt/lib/libxrt_driver_xdna.so.2
+59c4cc804fe9583cc950bcd54af8e3383ee21dec1b4424eaff3d4e077ba51f93  $out/share/halogen/tools/bench-serving.py
+
+== 0.26.0 ==
+9dbc8c940735bf432d23a5e433ed0132e7dd92e280252e5492202be6f470e0c7  $out/bin/flash_serve
+6b2fb2f07fd1f315061ccaf72153840415be110bb09da0228cea9a81760b0a33  $out/bin/flash_serve-dense27
+6825ceec894e6d64cd1f43fc2e36fc419c4bda88005daa3cc66fe679193f7614  $out/bin/flash_serve-loom
+b60b30e2560358a623427e235cac9529280a1b0bae421b1bdfac04d6456d75a0  $out/bin/flash_serve-qwen4a3
+3e2f8fab0c13342b31378f9fb6ed5699ae25869fbf76bfa27cb467fbbd1aed37  $out/bin/halogen-flash-server
+3c6f02a24da895653e9e35ee316f212747f49e5bbfc8a7e419dc336849555ecc  $out/bin/halogen-healthcheck
+11f5c68458a91f745c5a141d1586a42ec87983621e0e14502fafabf2e6e636c0  $out/bin/halogen-npu
+aa56ca4093669f314b623eaad2b644f2ceae9057985eff2bae72ea87bd1322c8  $out/bin/halogen-tools
+c9e536d2a028cd5644d7cd85157d95a05240fa3b142edd26a29147f3b1ae1c5c  $out/bin/halogen-tools-dense27
+940a9bd3fa574ba19ffbf7e0ad5cc8e10c86d241e73930bfcf03223fbc9edde5  $out/bin/halogen-tools-qwen4a3
+826bf3580f8a70701c7153b9a9c3a998aa4be4ac40a2cf8d92b4c8f4f4ff40c4  $out/libexec/halogen-entrypoint.sh
+3d0b6f3be790b64e67b9a66d0cc1103cda2ce2cfeb0977a68002c2a04991c5ee  $out/libexec/halogen-npu.real
+93c2d2f9de017fe2d58cf250c555b2834a32244af4949a81c012036791beba97  $out/opt/halogen/bin/halogen
+20b1a1038b317a6120a85f9f293f87c1d2fa3b7160e3bc1e16e0f08f3b635b6e  $out/opt/halogen/bin/halogen-encode
+72460e4e1f635d9ae885c17c4f4e470e9a06a93240680ad70d6e662fb7c9a5c9  $out/opt/halogen/bin/halogen-kit
+acfa95cb5874d176f9f1126c1a47aa135ae6ab4f8650e96dfbfca0439912f0c4  $out/opt/halogen/quant/stock-map.json
+56fad67c5cd6464177fcd913b1b65fdfa0d66afa99fc0c6842634fffb3402527  $out/opt/xilinx/xrt/lib/libxrt_core.so.2
+7267014bf1f954a7f8ce9d3b4c1261b5c340ec050925ce6f1eada699dc701d8e  $out/opt/xilinx/xrt/lib/libxrt_coreutil.so.2
+4adc19ace3f8bcad2fbd5eb1964760d747c804111788f4c17e547d5ce961ec26  $out/opt/xilinx/xrt/lib/libxrt_driver_xdna.so.2
+8025ae913115f0983c9201922bb84fa1b580aa2c8460b4d44eadf804b38fbcfa  $out/share/halogen/r4_qwen4.hsaco
+59c4cc804fe9583cc950bcd54af8e3383ee21dec1b4424eaff3d4e077ba51f93  $out/share/halogen/tools/bench-serving.py
+
