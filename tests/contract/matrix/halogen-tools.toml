@@ -1,18 +1,38 @@
-# halogen-tools contract matrix — Phase 4 (plan §5).
+# halogen-tools contract matrix — Phase 4 (plan §5), re-based on v0.22.3.
 #
 # Every entry cites the spec section it proves:
-#   docs/analysis/specs/halogen-tools.md (frozen contract, commit 71bf903).
+#   docs/analysis/specs/halogen-tools.md (baseline v0.22.3, re-derived
+#   2026-12-14; previous baseline v0.20.5 frozen at commit 71bf903).
 #
-# Ground truth: docs/analysis/evidence/halogen-tools/cli-probes.txt (32
-# captured invocations) plus a Phase 4 re-probe of every live case below.
+# Ground truth: the 188-invocation differential capture under
+#   .tmp/drift-0.22.3/tools-new/ (runs/ref0223 = reference 0.22.3,
+#   runs/port-new = this port, TRANSCRIPT-ref0223.md = the byte-level
+#   transcript of the original 174; the 14 probe-parity cases appended
+#   2026-12-15 are enumerated in vocab_probe.sh/vocab_probe2.sh;
+#   compare.sh ref0223 port-new is the parity check — currently
+#   187/188 identical, the single holdout being the deferred
+#   draft-vocab taxonomy case below). Historical probes for the v0.20.5-era
+#   contract live in docs/analysis/evidence/halogen-tools/cli-probes.txt.
 #
-# The .hgn success paths are deferred (reason: hgn-format-not-reverse-
-# engineered — no reference .hgn exists on this host and the subject-written
-# header layout is decompile-derived, flash_serve review F3). The header
-# *error* paths (shorter-than-a-header, GGUF) are proven live via
-# @fixture/ files whose contents the reference accepts byte-exactly.
+# Fixtures: files under crates/cc-halogen-tools/contract-fixtures/ are
+# addressed with the @repo/ token (see its README.md for provenance and
+# hashes); the shared central fixtures (junk.bin, tensor-past-shard.gguf,
+# llama.gguf) keep the @fixture/ token. @tmp/ names are scratch outputs the
+# verbs never open on the asserted (error-path) surfaces.
 #
-# Modes: help | unknown-verb | inspect | verify | ppl | niah | paired.
+# Engine-gate cases (ppl/niah reaching the ROCm refusal) are written for a
+# GPU-less host — the behaviour they pin IS the refusal. On a GPU-bearing
+# host the reference proceeds into engine execution while this port cannot
+# follow yet; a loud red there is the intended alarm, not a licence to skip
+# (see the spec's "Engine gate and GPU dependence" and "Deferred depths").
+#
+# The real-.hgn success depths stay deferred: no reference checkpoint exists
+# on this host and the forged-HGN1 class only reaches the inspect/verify
+# refusal edges (see the spec's ".hgn checkpoint loader").
+#
+# Modes: help | unknown-verb | inspect | verify | ppl | niah | paired |
+#        head-dump | head-rounds | head-file | route-count | gguf-type |
+#        calibrate | draft-vocab | head-calibrate | head-extract.
 # Optional keys: deferred + reason.
 
 # ---------------------------------------------------------------------------
@@ -22,35 +42,38 @@
 [[case]]
 name = "no-args"
 mode = "help"
-spec = "Dispatch rules (argc < 2 → help to stderr, exit 2); Observed behaviours #1"
+spec = "Dispatch rules (argc < 2 → help to stderr, exit 2); Verbatim help text"
 args = []
 
 [[case]]
 name = "help-flag"
 mode = "help"
-spec = "Entry points and verbs (--help row, exit 0); Observed behaviours #1"
+spec = "Entry points and verbs (--help row, exit 0); Verbatim help text"
 args = ["--help"]
 
 [[case]]
 name = "h-flag"
 mode = "help"
-spec = "Entry points and verbs (-h row, exit 0); Observed behaviours #1"
+spec = "Entry points and verbs (-h row, exit 0); Verbatim help text"
 args = ["-h"]
 
 [[case]]
 name = "help-word"
 mode = "help"
-spec = "Entry points and verbs (help row, exit 0); Observed behaviours #1"
+spec = "Entry points and verbs (help row, exit 0); Verbatim help text"
 args = ["help"]
 
 # ---------------------------------------------------------------------------
-# unknown verbs — `halogen-tools: unknown verb '<x>'` + help, exit 2
+# unknown verbs — `halogen-tools: unknown verb '<x>'` + help, exit 2.
+# The program name in that line (and in the help title, and in the
+# `usage: halogen-tools …` blocks below) is a literal, never argv[0]
+# (alien-symlink probe, spec "Dispatch rules").
 # ---------------------------------------------------------------------------
 
 [[case]]
 name = "version-flag"
 mode = "unknown-verb"
-spec = "Dispatch rules (--version is NOT a version flag [RV]); Observed behaviours #1"
+spec = "Dispatch rules (--version is NOT a version flag [RV]); Verbatim help text"
 args = ["--version"]
 
 [[case]]
@@ -68,72 +91,78 @@ args = ["--Help"]
 [[case]]
 name = "HELP-upper"
 mode = "unknown-verb"
-spec = "Entry points and verbs (case-sensitive match; HELP is not help — probed live in Phase 4)"
+spec = "Entry points and verbs (case-sensitive match; HELP is not help)"
 args = ["HELP"]
 
 [[case]]
 name = "V-flag"
 mode = "unknown-verb"
-spec = "Dispatch rules (-V [D], decompile-derived; probed live in Phase 4)"
+spec = "Dispatch rules (-V [D], decompile-derived, carried over from the v0.20.5 analysis)"
 args = ["-V"]
 
 [[case]]
 name = "INSPECT-upper"
 mode = "unknown-verb"
-spec = "Dispatch rules (INSPECT [D], case-sensitive verb match; probed live in Phase 4)"
+spec = "Dispatch rules (INSPECT [D], case-sensitive verb match)"
 args = ["INSPECT"]
+
+[[case]]
+name = "head-dump-upper"
+mode = "unknown-verb"
+spec = "Flag table — head-dump (verb names are case-sensitive: HEAD-DUMP is an unknown verb [RV])"
+args = ["HEAD-DUMP"]
 
 # ---------------------------------------------------------------------------
 # inspect — usage, cannot-open, positional-verbatim, threads variants,
-# header error paths via fixtures
+# loader error paths, forged-HGN1 success/refusal surfaces
 # ---------------------------------------------------------------------------
 
 [[case]]
 name = "inspect-no-file"
 mode = "inspect"
-spec = "Flag table — inspect (missing FILE row, usage exit 2 [RV]); Observed behaviours #2"
+spec = "Per-verb usage strings (inspect row); Flag table — inspect (missing FILE row)"
 args = ["inspect"]
 
 [[case]]
 name = "inspect-nonexistent"
 mode = "inspect"
-spec = "Flag table — inspect (unreadable file → `cannot open <file>` exit 2 [RV]); Observed behaviours #3"
+spec = ".hgn checkpoint loader (cannot open → stderr exit 2); Flag table — inspect"
 args = ["inspect", "/nonexistent.hgn"]
 
 [[case]]
 name = "inspect-json-flag-as-file"
 mode = "inspect"
-spec = "Flag table — inspect (FILE taken verbatim even if it starts with `-`: `inspect --json` → `cannot open --json` [RV]); Observed behaviours #3"
+spec = "Flag table — inspect (FILE taken verbatim even if it starts with `-` [RV])"
 args = ["inspect", "--json"]
 
 [[case]]
 name = "inspect-nonexistent-bogus"
 mode = "inspect"
-spec = "Flag table — inspect (unknown flags ignored by the shared scanner; file check first [RV]); Observed behaviours #7"
+spec = "Flag table — inspect (unknown flags ignored by the shared scanner; file check first [RV])"
 args = ["inspect", "/nonexistent.hgn", "--bogus"]
 
 [[case]]
 name = "inspect-nonexistent-json"
 mode = "inspect"
-spec = "Flag table — inspect (--json flag with unreadable FILE [RV]); Observed behaviours #3"
+spec = "Flag table — inspect (--json flag with unreadable FILE [RV])"
 args = ["inspect", "/nonexistent.hgn", "--json"]
 
 [[case]]
 name = "inspect-threads-nonnumeric"
 mode = "inspect"
-spec = "Flag table — inspect (--threads N clamped, never an error [D]; file-open precedes flag checks [RV]); Observed behaviours #7"
+spec = "Flag table — inspect (--threads N clamped, never an error [D]; file-open precedes flag checks [RV])"
 args = ["inspect", "x.hgn", "--threads", "x"]
 
 [[case]]
 name = "inspect-threads-dangling"
 mode = "inspect"
-spec = "Flag table — inspect (--threads without a value falls back to the default 8 [D]; file check first [RV]); Observed behaviours #7"
+spec = "Flag table — inspect (--threads without a value falls back to the default 8 [D])"
 args = ["inspect", "x.hgn", "--threads"]
 
 [[case]]
 name = "inspect-threads-equals"
 mode = "inspect"
-spec = "Flag table — inspect (--threads N is matched as exact words; `--threads=4` is not the flag [D] and is ignored; file check first [RV])"
+spec = "Flag table — inspect (--threads N matched as exact words; `--threads=4` is not the flag [D])"
 args = ["inspect", "x.hgn", "--threads=4"]
 
 [[case]]
@@ -145,206 +174,809 @@ args = ["inspect", "x.hgn", "--json", "--no-hash", "--threads", "4"]
 [[case]]
 name = "inspect-junk-fixture"
 mode = "inspect"
-spec = "Flag table — inspect (file ≤ 103 bytes → `<file>: shorter than a header` exit 2 [D]; 44-byte fixture, re-probed live in Phase 4)"
+spec = ".hgn checkpoint loader (≤ 103 bytes → `<file>: shorter than a header`, exit 2 [RV])"
 args = ["inspect", "@fixture/junk.bin"]
 
 [[case]]
 name = "inspect-gguf-fixture"
 mode = "inspect"
-spec = "Flag table — inspect (first 4 bytes = GGUF → `<file>: a GGUF. …` exit 2 [D]; 124-byte GGUF fixture, wording re-probed live via verify in Phase 4)"
+spec = ".hgn checkpoint loader (GGUF magic → the long GGUF sentence, exit 2 [RV])"
 args = ["inspect", "@fixture/tensor-past-shard.gguf"]
 
 [[case]]
-name = "inspect-success"
+name = "inspect-forge-empty"
 mode = "inspect"
-spec = "Flag table — inspect (success output, decompile-derived, not runtime-verifiable: no reference .hgn on this host)"
-args = ["inspect", "@fixture/minimal.hgn"]
+spec = "Flag table — inspect (forged zero-entry HGN1: the full prose success rendering [RV])"
+args = ["inspect", "@repo/crates/cc-halogen-tools/contract-fixtures/hgn-empty.bin"]
+
+[[case]]
+name = "inspect-forge-empty-json"
+mode = "inspect"
+spec = "Flag table — inspect (forged zero-entry HGN1 --json: the compact envelope, stderr silent [RV])"
+args = ["inspect", "@repo/crates/cc-halogen-tools/contract-fixtures/hgn-empty.bin", "--json"]
+
+[[case]]
+name = "inspect-forge-fc"
+mode = "inspect"
+spec = "Flag table — inspect (one-entry HGN1 with declared sizes consistent: family table row, per-entry SHA line, `file_bytes <declared>` footer [RV])"
+args = ["inspect", "@repo/crates/cc-halogen-tools/contract-fixtures/hgn-fc.bin"]
+
+[[case]]
+name = "inspect-forge-fc-json"
+mode = "inspect"
+spec = "Flag table — inspect (one-entry --json: families/tensors arrays, dims trimmed of trailing zeros, bpw at fixed %.4f [RV])"
+args = ["inspect", "@repo/crates/cc-halogen-tools/contract-fixtures/hgn-fc.bin", "--json"]
+
+[[case]]
+name = "inspect-forge-overlap"
+mode = "inspect"
+spec = ".hgn checkpoint loader (inspect-layer containment guard: payload past the declared size → `<name>: overlaps the next entry`, stderr exit 1, both modes [RV])"
+args = ["inspect", "@repo/crates/cc-halogen-tools/contract-fixtures/hgn-ovl.bin"]
+
+[[case]]
+name = "inspect-forge-overlap-json"
+mode = "inspect"
+spec = ".hgn checkpoint loader (the containment guard fires before JSON rendering too [RV])"
+args = ["inspect", "@repo/crates/cc-halogen-tools/contract-fixtures/hgn-ovl.bin", "--json"]
+
+[[case]]
+name = "inspect-table-does-not-fit"
+mode = "inspect"
+spec = ".hgn checkpoint loader (declared entry count beyond the table capacity → `the table does not fit in the file`, exit 2 [RV])"
+args = ["inspect", "@repo/crates/cc-halogen-tools/contract-fixtures/hgn-fit.bin"]
+
+[[case]]
+name = "inspect-real-success"
+mode = "inspect"
+spec = "Deferred depths (per-family class names beyond the fallback, W4A4 aux-plane accounting and the hash-window generalisation need a real .hgn)"
+args = ["inspect", "@repo/docs/analysis/evidence/halogen-tools/absent-real-checkpoint.hgn"]
 deferred = true
-reason = "hgn-format-not-reverse-engineered"
+reason = "real-hgn-unavailable-on-host"
 
 # ---------------------------------------------------------------------------
-# verify — usage, FAIL-on-stdout failure path (exit 1), header errors
+# verify — new 0.22.3 grammar, flag pre-validation, dual-channel failures,
+# JSON envelope, structural problem lists, classification refusal
 # ---------------------------------------------------------------------------
 
 [[case]]
 name = "verify-no-file"
 mode = "verify"
-spec = "Flag table — verify (missing FILE row, usage exit 2 [RV]); Observed behaviours #2"
+spec = "Per-verb usage strings (verify row: the 0.22.3 grammar including --served); Flag table — verify"
 args = ["verify"]
 
 [[case]]
 name = "verify-nonexistent"
 mode = "verify"
-spec = "Flag table — verify (unreadable file → `FAIL cannot open <file>` on STDOUT, exit 1 [RV]); Observed behaviours #4"
+spec = "Flag table — verify (loader failure → `FAIL <msg>` stdout AND `verify: REFUSED: <msg>` stderr, exit 1 [RV])"
 args = ["verify", "/nonexistent.hgn"]
 
 [[case]]
 name = "verify-nonexistent-json"
 mode = "verify"
-spec = "Flag table — verify (--json is not accepted by verify; consumed as scanner noise [D]; output unchanged [RV])"
+spec = "Flag table — verify (--json failure → the halogen.verify-static pretty envelope, reason = loader msg, REFUSED still on stderr [RV])"
 args = ["verify", "/nonexistent.hgn", "--json"]
 
 [[case]]
 name = "verify-threads-nonnumeric"
 mode = "verify"
-spec = "Flag table — verify (--threads N clamped, never an error [D]); Observed behaviours #7 (probed live: verify x.hgn --threads x)"
+spec = "Flag table — verify (--threads is scanner noise here; never errors [D/RV])"
 args = ["verify", "x.hgn", "--threads", "x"]
 
 [[case]]
 name = "verify-junk-fixture"
 mode = "verify"
-spec = "Flag table — verify (file ≤ 103 bytes → `FAIL <file>: shorter than a header` stdout exit 1 [D]; 44-byte fixture, re-probed live in Phase 4)"
+spec = ".hgn checkpoint loader (shorter-than-a header via verify → FAIL + REFUSED, exit 1 [RV])"
 args = ["verify", "@fixture/junk.bin"]
 
 [[case]]
 name = "verify-gguf-fixture"
 mode = "verify"
-spec = "Flag table — verify (GGUF magic → `FAIL <file>: a GGUF. …` stdout exit 1 [D]; 124-byte GGUF fixture, re-probed live in Phase 4)"
+spec = ".hgn checkpoint loader (GGUF sentence via verify → FAIL + REFUSED, exit 1 [RV])"
 args = ["verify", "@fixture/tensor-past-shard.gguf"]
 
 [[case]]
-name = "verify-success"
+name = "verify-kind-head"
 mode = "verify"
-spec = "Flag table — verify (PASS line, decompile-derived, not runtime-verifiable on this host)"
-args = ["verify", "@fixture/minimal.hgn"]
+spec = "Flag table — verify (--kind head passes the enum check; the loader failure still fires [RV])"
+args = ["verify", "/nonexistent.hgn", "--kind", "head"]
+
+[[case]]
+name = "verify-kind-invalid"
+mode = "verify"
+spec = "Flag table — verify (--kind outside head|checkpoint|adapter → `verify: --kind is head, checkpoint or adapter`, stderr only, exit 2 [RV])"
+args = ["verify", "/nonexistent.hgn", "--kind", "banana"]
+
+[[case]]
+name = "verify-kind-dangling"
+mode = "verify"
+spec = "Flag table — verify (dangling --kind → `verify: --kind needs a value`, exit 2 [RV])"
+args = ["verify", "@fixture/junk.bin", "--kind"]
+
+[[case]]
+name = "verify-card-dangling"
+mode = "verify"
+spec = "Flag table — verify (dangling --card → `verify: --card needs a value`, exit 2 [RV])"
+args = ["verify", "/nonexistent.hgn", "--card"]
+
+[[case]]
+name = "verify-base-dangling"
+mode = "verify"
+spec = "Flag table — verify (dangling --base → `verify: --base needs a value`, exit 2 [RV])"
+args = ["verify", "/nonexistent.hgn", "--base"]
+
+[[case]]
+name = "verify-forge-empty-problems"
+mode = "verify"
+spec = "Flag table — verify (loaded forged file, prose mode → the structural problem list `FAIL <path>: N problems; the first: …` + indented repeats, stderr silent, exit 1 [RV])"
+args = ["verify", "@repo/crates/cc-halogen-tools/contract-fixtures/hgn-empty.bin"]
+
+[[case]]
+name = "verify-forge-empty-json"
+mode = "verify"
+spec = "Flag table — verify (JSON mode refuses at the geometry classification instead: reason = `not a draft head, a checkpoint or an adapter (…)` + REFUSED [RV])"
+args = ["verify", "@repo/crates/cc-halogen-tools/contract-fixtures/hgn-empty.bin", "--json"]
+
+[[case]]
+name = "verify-forge-fc-problems"
+mode = "verify"
+spec = "Flag table — verify (sizes-consistent forged file → the two remaining structural problems; declared-size and alignment problems absent [RV])"
+args = ["verify", "@repo/crates/cc-halogen-tools/contract-fixtures/hgn-fc.bin"]
+
+[[case]]
+name = "verify-forge-fc-json"
+mode = "verify"
+spec = "Flag table — verify (classification refusal is mode-independent for loaded files [RV])"
+args = ["verify", "@repo/crates/cc-halogen-tools/contract-fixtures/hgn-fc.bin", "--json"]
+
+[[case]]
+name = "verify-table-does-not-fit"
+mode = "verify"
+spec = ".hgn checkpoint loader (does-not-fit is a loader-tier failure: bare FAIL line, no problem list, REFUSED companion [RV])"
+args = ["verify", "@repo/crates/cc-halogen-tools/contract-fixtures/hgn-fit.bin"]
+
+[[case]]
+name = "verify-real-pass"
+mode = "verify"
+spec = "Deferred depths (the PASS line and the checks[] array sit behind the classification gate; no real .hgn exists on this host)"
+args = ["verify", "@repo/docs/analysis/evidence/halogen-tools/absent-real-checkpoint.hgn"]
 deferred = true
-reason = "hgn-format-not-reverse-engineered"
+reason = "verify-pass-shape-behind-classification-gate"
 
 # ---------------------------------------------------------------------------
-# ppl — usage, missing --ids, unreadable ids file (file checks precede
-# flag-value checks); scoring itself is GPU-gated
+# ppl — usage, required --ids, ids-file checks, flag-value validation, then
+# the engine gate (GPU refusal observable on this host)
 # ---------------------------------------------------------------------------
 
 [[case]]
 name = "ppl-no-file"
 mode = "ppl"
-spec = "Flag table — ppl (missing FILE row, one-line usage exit 2 [RV]); Observed behaviours #2"
+spec = "Per-verb usage strings (ppl row); Flag table — ppl (missing FILE)"
 args = ["ppl"]
 
 [[case]]
 name = "ppl-no-ids"
 mode = "ppl"
-spec = "Flag table — ppl (--ids required → `ppl: --ids IDS.bin is required (a text front end is not built yet)` exit 2 [RV]); Observed behaviours #5"
+spec = "Flag table — ppl (--ids required → `ppl: --ids IDS.bin is required (a text front end is not built yet)`, exit 2 [RV])"
 args = ["ppl", "/nonexistent"]
 
 [[case]]
 name = "ppl-file-dash"
 mode = "ppl"
-spec = "Flag table — ppl (FILE starting with `-` → one-line usage [D]; probed live in Phase 4)"
+spec = "Flag table — ppl (dash-leading FILE → one-line usage [D]; unchanged from v0.20.5)"
 args = ["ppl", "--ids", "y"]
 
 [[case]]
 name = "ppl-ids-unreadable"
 mode = "ppl"
-spec = "Observed behaviours #7 (file-open checks precede flag-value checks [RV]; probed live: ppl x --ids y)"
+spec = "Flag table — ppl (ids open precedes every value check → `cannot open y` [RV])"
 args = ["ppl", "x", "--ids", "y"]
 
 [[case]]
 name = "ppl-ids-chunk"
 mode = "ppl"
-spec = "Flag table — ppl (--chunk parsed but the ids file check fires first [RV]); probed live: ppl x --ids y --chunk 7"
+spec = "Flag table — ppl (--chunk parsed but the ids-file check fires first [RV])"
 args = ["ppl", "x", "--ids", "y", "--chunk", "7"]
 
 [[case]]
 name = "ppl-ids-chunk-out"
 mode = "ppl"
-spec = "Flag table — ppl (--out accepted; ids file check still first [RV]); probed live: ppl x --ids y --chunk 8 --out /dev/null"
+spec = "Flag table — ppl (--out accepted; ids-file check still first [RV])"
 args = ["ppl", "x", "--ids", "y", "--chunk", "8", "--out", "/dev/null"]
 
 [[case]]
-name = "ppl-success"
+name = "ppl-ids-tiny"
 mode = "ppl"
-spec = "Flag table — ppl (scoring is GPU-gated; engine path not exercised on this host, spec \"Runtime messages\")"
-args = ["ppl", "@fixture/minimal.hgn", "--ids", "@fixture/junk.bin"]
+spec = "Flag table — ppl (< 2 ids → `need >= 2 ids and chunk >= 1`, before the gate and before any FILE access [RV])"
+args = ["ppl", "/nonexistent.hgn", "--ids", "@repo/crates/cc-halogen-tools/contract-fixtures/ids-tiny.bin"]
+
+[[case]]
+name = "ppl-ids-vocab-refusal"
+mode = "ppl"
+spec = "Flag table — ppl (ids-vocabulary scan: the first word at or above the bound refuses as `ppl: <path> carries the id <id>, outside the vocabulary of 248320`, stderr exit 2, signed rendering; junk.bin's first word 544501614 [RV probe 2026-12-15; bound direction re-derived 2026-12-29])"
+args = ["ppl", "/nonexistent.hgn", "--ids", "@fixture/junk.bin"]
+
+[[case]]
+name = "ppl-ids-boundary-refusal"
+mode = "ppl"
+spec = "Flag table — ppl (ids-vocabulary scan step 6: the FIRST word at or above the nominal bound refuses — 248320 is itself the first outlaw word, largest legal 248319; signed rendering throughout [RV re-derived in both directions 2026-12-29 review probe])"
+args = ["ppl", "/nonexistent.hgn", "--ids", "@repo/crates/cc-halogen-tools/contract-fixtures/ids-bound-refuse.bin"]
+
+[[case]]
+name = "ppl-seq-chunk-conflict"
+mode = "ppl"
+spec = "Flag table — ppl (chunk > seq → `ppl: --chunk N is larger than the sequence (--seq M)`, exit 2 [RV]; the numeric --seq default stays 262144 despite the new help wording)"
+args = ["ppl", "/nonexistent.hgn", "--ids", "@fixture/junk.bin", "--seq", "2"]
+
+[[case]]
+name = "ppl-seq-overrange"
+mode = "ppl"
+spec = "Flag table — ppl (--seq outside [2, 1048576] → `ppl: --seq in [2, 1048576]`, exit 2 [RV])"
+args = ["ppl", "/nonexistent.hgn", "--ids", "@fixture/junk.bin", "--seq", "1048577"]
+
+[[case]]
+name = "ppl-topk-overrange"
+mode = "ppl"
+spec = "Flag table — ppl (--topk outside [1, 4096] → `ppl: --topk in [1, 4096]`, exit 2 [RV])"
+args = ["ppl", "/nonexistent.hgn", "--ids", "@fixture/junk.bin", "--topk", "9999"]
+
+[[case]]
+name = "ppl-refout-ref-exclusive"
+mode = "ppl"
+spec = "Flag table — ppl (--ref-out and --ref are one or the other, exit 2 [RV])"
+args = ["ppl", "/nonexistent.hgn", "--ids", "@fixture/junk.bin", "--ref-out", "R", "--ref", "Q"]
+
+[[case]]
+name = "ppl-rows-out-without-rows"
+mode = "ppl"
+spec = "Flag table — ppl (--rows-out needs --rows LO-HI, exit 2 [RV])"
+args = ["ppl", "/nonexistent.hgn", "--ids", "@fixture/junk.bin", "--rows-out", "R.bin"]
+
+[[case]]
+name = "ppl-worst-without-ref"
+mode = "ppl"
+spec = "Flag table — ppl (--worst needs --ref, exit 2 [RV])"
+args = ["ppl", "/nonexistent.hgn", "--ids", "@fixture/junk.bin", "--worst", "5"]
+
+[[case]]
+name = "ppl-engine-gate-unreadable-file"
+mode = "ppl"
+spec = "Engine gate and GPU dependence (validation passes — ids-clear of the vocabulary boundary, two legal words incl. 248319, the largest legal word → the ROCm refusal on stderr, exit 1; the checkpoint FILE is never opened before the gate [RV])"
+args = ["ppl", "/nonexistent.hgn", "--ids", "@repo/crates/cc-halogen-tools/contract-fixtures/ids-clean.bin"]
+
+[[case]]
+name = "ppl-engine-execution"
+mode = "ppl"
+spec = "Deferred depths (post-gate engine/scoring behaviour needs a GPU and a real .hgn)"
+args = ["ppl", "@repo/docs/analysis/evidence/halogen-tools/absent-real-checkpoint.hgn", "--ids", "@fixture/junk.bin"]
 deferred = true
-reason = "hgn-format-not-reverse-engineered"
+reason = "engine-execution-needs-gpu-and-real-hgn"
 
 # ---------------------------------------------------------------------------
-# niah — usage, missing --manifest, unreadable manifest
+# niah — usage, required --manifest, the 0.22.3 manifest grammar
+# (≥3 tab fields; field 2 = binary ids file), vocabulary check, engine gate
 # ---------------------------------------------------------------------------
 
 [[case]]
 name = "niah-no-file"
 mode = "niah"
-spec = "Flag table — niah (missing FILE row, one-line usage exit 2 [RV]); Observed behaviours #2"
+spec = "Per-verb usage strings (niah row); Flag table — niah (missing FILE)"
 args = ["niah"]
 
 [[case]]
 name = "niah-no-manifest"
 mode = "niah"
-spec = "Flag table — niah (--manifest required → `niah: --manifest CASES.tsv is required (the battery builder is not in the image yet)` exit 2 [RV]); Observed behaviours #5"
+spec = "Flag table — niah (--manifest required → `niah: --manifest CASES.tsv is required (the battery builder is not in the image yet)`, exit 2 [RV])"
 args = ["niah", "/nonexistent"]
 
 [[case]]
 name = "niah-file-dash"
 mode = "niah"
-spec = "Flag table — niah (FILE starting with `-` → one-line usage [D]; probed live in Phase 4)"
+spec = "Flag table — niah (dash-leading FILE → one-line usage [D]; unchanged)"
 args = ["niah", "--manifest", "y"]
 
 [[case]]
 name = "niah-manifest-unreadable"
 mode = "niah"
-spec = "Observed behaviours #7 (file-open checks precede flag-value checks [RV]; probed live: niah x --manifest y)"
+spec = "Flag table — niah (manifest open precedes everything → `cannot open y` [RV])"
 args = ["niah", "x", "--manifest", "y"]
 
 [[case]]
 name = "niah-manifest-maxtok"
 mode = "niah"
-spec = "Flag table — niah (--max-tok parsed but the manifest check fires first [RV]); probed live: niah x --manifest y --max-tok x"
+spec = "Flag table — niah (--max-tok is not validated before the manifest parse [RV])"
 args = ["niah", "x", "--manifest", "y", "--max-tok", "x"]
 
 [[case]]
 name = "niah-manifest-pintrunk"
 mode = "niah"
-spec = "Flag table — niah (--pin-trunk parsed but the manifest check fires first [RV]); probed live: niah x --manifest y --pin-trunk 2"
+spec = "Flag table — niah (--pin-trunk likewise [RV])"
 args = ["niah", "x", "--manifest", "y", "--pin-trunk", "2"]
 
 [[case]]
-name = "niah-success"
+name = "niah-manifest-badline"
 mode = "niah"
-spec = "Flag table — niah (execution is GPU-gated; engine path not exercised on this host)"
-args = ["niah", "@fixture/minimal.hgn", "--manifest", "@fixture/junk.bin"]
+spec = "Flag table — niah (a line with <3 tab-separated fields → `bad manifest line: <line verbatim>`, exit 2 [RV — new in 0.22.3])"
+args = ["niah", "/nonexistent.hgn", "--manifest", "@repo/crates/cc-halogen-tools/contract-fixtures/nm-badline.tsv"]
+
+[[case]]
+name = "niah-ids-file-missing"
+mode = "niah"
+spec = "Flag table — niah (field 2 is opened as a binary ids file → `cannot open <field 2>`, exit 2 [RV — new in 0.22.3])"
+args = ["niah", "/nonexistent.hgn", "--manifest", "@repo/crates/cc-halogen-tools/contract-fixtures/nm-idsmissing.tsv"]
+
+[[case]]
+name = "niah-ids-vocabulary"
+mode = "niah"
+spec = "Deferred depths (the `carries the id N, outside the vocabulary of 248320` check is proven in the capture but its live fixture would need an ids path embedded inside the manifest — host-portable only via a generated fixture the matrix schema cannot express)"
+args = ["niah", "/nonexistent.hgn", "--manifest", "@repo/crates/cc-halogen-tools/contract-fixtures/nm-vocab-overflow.tsv"]
 deferred = true
-reason = "hgn-format-not-reverse-engineered"
+reason = "manifest-embeds-ids-path-not-portable-under-the-matrix-schema"
+
+[[case]]
+name = "niah-engine-execution"
+mode = "niah"
+spec = "Engine gate and GPU dependence (manifest-valid rows reach the same ROCm refusal as ppl [RV]; post-gate battery execution needs a GPU and a real .hgn)"
+args = ["niah", "/nonexistent.hgn", "--manifest", "@repo/crates/cc-halogen-tools/contract-fixtures/nm-idsmissing-live.tsv"]
+deferred = true
+reason = "engine-execution-needs-gpu-and-real-hgn"
 
 # ---------------------------------------------------------------------------
-# paired — usage rows, cannot-open path (stderr, exit 2 — differs from verify)
+# paired — usage, cannot-open (A then B), no-positions, and the now-live
+# score-comparison surfaces (junk ties/NaN, crafted divergent arms,
+# unequal-length truncation)
 # ---------------------------------------------------------------------------
 
 [[case]]
 name = "paired-no-files"
 mode = "paired"
-spec = "Flag table — paired (fewer than two files → usage exit 2 [RV]); Observed behaviours #6"
+spec = "Per-verb usage strings (paired row); Flag table — paired (fewer than two files → usage, exit 2 [RV])"
 args = ["paired"]
 
 [[case]]
 name = "paired-one-file"
 mode = "paired"
-spec = "Flag table — paired (one file → usage exit 2 [RV]); Observed behaviours #6"
+spec = "Flag table — paired (one file → usage, exit 2 [RV])"
 args = ["paired", "/nonexistent-a.bin"]
 
 [[case]]
 name = "paired-two-unreadable"
 mode = "paired"
-spec = "Flag table — paired (unreadable A.bin → `cannot open <A.bin>` stderr exit 2 [RV]); Observed behaviours #6"
+spec = "Flag table — paired (unreadable A → `cannot open <A>`, stderr exit 2 — differs from verify [RV])"
 args = ["paired", "/nonexistent-a.bin", "/nonexistent-b.bin"]
 
 [[case]]
 name = "paired-two-unreadable-json"
 mode = "paired"
-spec = "Flag table — paired (--json variant, same cannot-open output [RV]); Observed behaviours #6"
+spec = "Flag table — paired (--json does not change the cannot-open path [RV])"
 args = ["paired", "/nonexistent-a.bin", "/nonexistent-b.bin", "--json"]
 
 [[case]]
 name = "paired-dangling-label"
 mode = "paired"
-spec = "Flag table — paired (--label-a without a value keeps the default and never errors [D]; probed live: paired a.bin b.bin --label-a)"
+spec = "Flag table — paired (--label-a without a value keeps the default and never errors [D])"
 args = ["paired", "a.bin", "b.bin", "--label-a"]
 
 [[case]]
-name = "paired-success"
+name = "paired-b-unreadable"
 mode = "paired"
-spec = "Flag table — paired (prose/JSON output formats are decompile-derived; needs .bin score fixtures the reference accepts)"
+spec = "Flag table — paired (A readable, B not → `cannot open <B>`; the A-then-B check order [RV])"
+args = ["paired", "@repo/crates/cc-halogen-tools/contract-fixtures/pa.bin", "/nonexistent-b.bin"]
+
+[[case]]
+name = "paired-empty"
+mode = "paired"
+spec = "Flag table — paired (zero positions → `paired: no positions` on STDERR, exit 2 [RV — the v0.20.5-era port had this on stdout with exit 0])"
+args = ["paired", "@repo/crates/cc-halogen-tools/contract-fixtures/empty.bin", "@repo/crates/cc-halogen-tools/contract-fixtures/empty.bin"]
+
+[[case]]
+name = "paired-junk-same"
+mode = "paired"
+spec = "Number formatting and serialisation (identical garbage arms: huge-but-finite means, `PPL inf`, `t = +nan`, zero CI words, tied 11 [RV])"
 args = ["paired", "@fixture/junk.bin", "@fixture/junk.bin"]
+
+[[case]]
+name = "paired-junk-same-json"
+mode = "paired"
+spec = "Number formatting and serialisation (the same arms under --json: non-finite fields serialise as null, %.17g-style numbers [RV])"
+args = ["paired", "@fixture/junk.bin", "@fixture/junk.bin", "--json"]
+
+[[case]]
+name = "paired-crafted-prose"
+mode = "paired"
+spec = "Flag table — paired (divergent arms: summary line, single full-range band row, the quartile paragraph and Q1–Q4 rows with local per-bucket t [RV])"
+args = ["paired", "@repo/crates/cc-halogen-tools/contract-fixtures/pa.bin", "@repo/crates/cc-halogen-tools/contract-fixtures/pb.bin"]
+
+[[case]]
+name = "paired-crafted-json"
+mode = "paired"
+spec = "Number formatting and serialisation (the crafted object: key order, 17-significant-digit floats, integer/plain mixing [RV])"
+args = ["paired", "@repo/crates/cc-halogen-tools/contract-fixtures/pa.bin", "@repo/crates/cc-halogen-tools/contract-fixtures/pb.bin", "--json"]
+
+[[case]]
+name = "paired-unequal-lengths"
+mode = "paired"
+spec = "Flag table — paired (length mismatch → stdout `WARNING: lengths differ (N / M); using K`, truncation to min, quartile re-bucketing [RV])"
+args = ["paired", "@repo/crates/cc-halogen-tools/contract-fixtures/pa.bin", "@repo/crates/cc-halogen-tools/contract-fixtures/pb-short.bin"]
+
+# ---------------------------------------------------------------------------
+# head-dump — required-trio gate, rows HKR1 magic; body deferred
+# ---------------------------------------------------------------------------
+
+[[case]]
+name = "head-dump-noargs"
+mode = "head-dump"
+spec = "Per-verb usage strings (head-dump row: the bare grammar line, no `usage:` prefix)"
+args = ["head-dump"]
+
+[[case]]
+name = "head-dump-missing-rows"
+mode = "head-dump"
+spec = "Flag table — head-dump (FILE present but --rows/--out absent → the same usage line, exit 2 [RV])"
+args = ["head-dump", "@repo/crates/cc-halogen-tools/contract-fixtures/mbad.bin"]
+
+[[case]]
+name = "head-dump-rows-unreadable"
+mode = "head-dump"
+spec = "Flag table — head-dump (rows opened before the checkpoint → bare `cannot open <rows>` [RV])"
+args = ["head-dump", "@repo/crates/cc-halogen-tools/contract-fixtures/mbad.bin", "--rows", "/nonexistent.hkr", "--out", "@tmp/hd-out"]
+
+[[case]]
+name = "head-dump-rows-not-hkr1"
+mode = "head-dump"
+spec = "Flag table — head-dump (non-HKR1 magic → `<rows>: not a HKR1 file`, exit 2 [RV])"
+args = ["head-dump", "@repo/crates/cc-halogen-tools/contract-fixtures/mbad.bin", "--rows", "@repo/crates/cc-halogen-tools/contract-fixtures/rows-hkr-junk.bin", "--out", "@tmp/hd-out"]
+
+[[case]]
+name = "head-dump-maxtok-junk"
+mode = "head-dump"
+spec = "Flag table — head-dump (a non-numeric --max-tok refuses to the usage line, exit 2 [RV])"
+args = ["head-dump", "@repo/crates/cc-halogen-tools/contract-fixtures/mbad.bin", "--rows", "@repo/crates/cc-halogen-tools/contract-fixtures/rows-hkr-junk.bin", "--out", "@tmp/hd-out", "--max-tok", "x"]
+
+[[case]]
+name = "head-dump-body"
+mode = "head-dump"
+spec = "Deferred depths (the HKR1 parse and the training-data dump need a real HKR1 file and a real .hgn)"
+args = ["head-dump", "@repo/docs/analysis/evidence/halogen-tools/absent-real-checkpoint.hgn", "--rows", "@repo/docs/analysis/evidence/halogen-tools/absent-rows.hkr", "--out", "@tmp/hd-out"]
 deferred = true
-reason = "hgn-format-not-reverse-engineered"
+reason = "hkr1-format-not-reverse-engineered"
+
+# ---------------------------------------------------------------------------
+# head-rounds — required gate, prompts HKP1 magic, numeric-flag validation
+# ---------------------------------------------------------------------------
+
+[[case]]
+name = "head-rounds-noargs"
+mode = "head-rounds"
+spec = "Per-verb usage strings (head-rounds row: the sampling-knob grammar, wider than the help-block line)"
+args = ["head-rounds"]
+
+[[case]]
+name = "head-rounds-missing-prompts"
+mode = "head-rounds"
+spec = "Flag table — head-rounds (FILE present but --prompts/--out absent → usage, exit 2 [RV])"
+args = ["head-rounds", "@repo/crates/cc-halogen-tools/contract-fixtures/mbad.bin", "--out", "@tmp/hr-out.log"]
+
+[[case]]
+name = "head-rounds-prompts-unreadable"
+mode = "head-rounds"
+spec = "Flag table — head-rounds (prompts opened before the checkpoint → bare `cannot open <prompts>` [RV])"
+args = ["head-rounds", "@repo/crates/cc-halogen-tools/contract-fixtures/mbad.bin", "--prompts", "/nonexistent.hkp", "--out", "@tmp/hr-out.log"]
+
+[[case]]
+name = "head-rounds-prompts-not-hkp1"
+mode = "head-rounds"
+spec = "Flag table — head-rounds (non-HKP1 magic → `<prompts>: not a HKP1 file`, exit 2 [RV])"
+args = ["head-rounds", "@repo/crates/cc-halogen-tools/contract-fixtures/mbad.bin", "--prompts", "@repo/crates/cc-halogen-tools/contract-fixtures/prompts-hkp-junk.bin", "--out", "@tmp/hr-out.log"]
+
+[[case]]
+name = "head-rounds-gen-junk"
+mode = "head-rounds"
+spec = "Flag table — head-rounds (a non-numeric --gen refuses to the usage line even with the full form, exit 2 [RV])"
+args = ["head-rounds", "@repo/crates/cc-halogen-tools/contract-fixtures/mbad.bin", "--prompts", "@repo/crates/cc-halogen-tools/contract-fixtures/prompts-hkp-junk.bin", "--out", "@tmp/hr-out.log", "--gen", "x"]
+
+[[case]]
+name = "head-rounds-body"
+mode = "head-rounds"
+spec = "Deferred depths (calibration-round generation needs a real HKP1, a real .hgn head and a GPU)"
+args = ["head-rounds", "@repo/docs/analysis/evidence/halogen-tools/absent-real-checkpoint.hgn", "--prompts", "@repo/docs/analysis/evidence/halogen-tools/absent-prompts.hkp", "--out", "@tmp/hr-out.log"]
+deferred = true
+reason = "hkp1-format-not-reverse-engineered"
+
+# ---------------------------------------------------------------------------
+# head-file — shared-loader wording passthrough on stderr with exit 1,
+# empty-table and draft-head refusal edges
+# ---------------------------------------------------------------------------
+
+[[case]]
+name = "head-file-noargs"
+mode = "head-file"
+spec = "Per-verb usage strings (head-file row)"
+args = ["head-file"]
+
+[[case]]
+name = "head-file-nonexistent"
+mode = "head-file"
+spec = "Flag table — head-file (cannot open → stderr, exit 1 — unlike inspect's exit 2 [RV])"
+args = ["head-file", "/nonexistent.hgn"]
+
+[[case]]
+name = "head-file-junk"
+mode = "head-file"
+spec = "Flag table — head-file (shorter-than-a header wording passes through verbatim, exit 1 [RV])"
+args = ["head-file", "@fixture/junk.bin"]
+
+[[case]]
+name = "head-file-gguf"
+mode = "head-file"
+spec = "Flag table — head-file (the long GGUF sentence passes through verbatim, exit 1 [RV])"
+args = ["head-file", "@fixture/tensor-past-shard.gguf"]
+
+[[case]]
+name = "head-file-mbad"
+mode = "head-file"
+spec = "Flag table — head-file (`not an .hgn (the first bytes are not HGN1)` — the full shared-loader wording, unlike the head-calibrate/extract dialect [RV])"
+args = ["head-file", "@repo/crates/cc-halogen-tools/contract-fixtures/mbad.bin"]
+
+[[case]]
+name = "head-file-forge-empty"
+mode = "head-file"
+spec = "Flag table — head-file (zero tensors → `<file> holds no tensor`, exit 1 [RV])"
+args = ["head-file", "@repo/crates/cc-halogen-tools/contract-fixtures/hgn-empty.bin"]
+
+[[case]]
+name = "head-file-forge-full"
+mode = "head-file"
+spec = "Flag table — head-file (a non-draft-head tensor → `<file>: <name> is not a draft-head tensor`, exit 1 [RV])"
+args = ["head-file", "@repo/crates/cc-halogen-tools/contract-fixtures/hgn-fc.bin"]
+
+[[case]]
+name = "head-file-body"
+mode = "head-file"
+spec = "Deferred depths (the draft-head qualification predicate and the five calibration tables need a real head .hgn)"
+args = ["head-file", "@repo/docs/analysis/evidence/halogen-tools/absent-real-head.hgn"]
+deferred = true
+reason = "draft-head-predicate-not-reverse-engineered"
+
+# ---------------------------------------------------------------------------
+# route-count — required-quad gate, rows HKR1 magic first
+# ---------------------------------------------------------------------------
+
+[[case]]
+name = "route-count-noargs"
+mode = "route-count"
+spec = "Per-verb usage strings (route-count row)"
+args = ["route-count"]
+
+[[case]]
+name = "route-count-missing-flags"
+mode = "route-count"
+spec = "Flag table — route-count (FILE present but --rows/--buckets/--out absent → usage, exit 2 [RV])"
+args = ["route-count", "@repo/crates/cc-halogen-tools/contract-fixtures/mbad.bin", "--out", "@tmp/rc-out.hpc"]
+
+[[case]]
+name = "route-count-rows-not-hkr1"
+mode = "route-count"
+spec = "Flag table — route-count (the rows file is HKR1-checked before buckets/out → `<rows>: not a HKR1 file`, exit 2 [RV])"
+args = ["route-count", "@repo/crates/cc-halogen-tools/contract-fixtures/mbad.bin", "--rows", "@repo/crates/cc-halogen-tools/contract-fixtures/rows-hkr-junk.bin", "--buckets", "@repo/crates/cc-halogen-tools/contract-fixtures/pa.bin", "--out", "@tmp/rc-out.hpc"]
+
+[[case]]
+name = "route-count-maxtok-junk"
+mode = "route-count"
+spec = "Flag table — route-count (a non-numeric --max-tok refuses to the usage line, exit 2 [RV])"
+args = ["route-count", "@repo/crates/cc-halogen-tools/contract-fixtures/mbad.bin", "--rows", "@repo/crates/cc-halogen-tools/contract-fixtures/rows-hkr-junk.bin", "--buckets", "@repo/crates/cc-halogen-tools/contract-fixtures/pa.bin", "--out", "@tmp/rc-out.hpc", "--max-tok", "x"]
+
+[[case]]
+name = "route-count-body"
+mode = "route-count"
+spec = "Deferred depths (the buckets HPB magic wording was never observable; the count dump needs real rows/buckets/checkpoints)"
+args = ["route-count", "@repo/docs/analysis/evidence/halogen-tools/absent-real-checkpoint.hgn", "--rows", "@repo/docs/analysis/evidence/halogen-tools/absent-rows.hkr", "--buckets", "@repo/docs/analysis/evidence/halogen-tools/absent-buckets.hpb", "--out", "@tmp/rc-out.hpc"]
+deferred = true
+reason = "hpb-format-not-reverse-engineered"
+
+# ---------------------------------------------------------------------------
+# gguf-type — usage line; with any FILE the 0.22.3 reference on this host is
+# silent with exit 1 (metadata printing deferred)
+# ---------------------------------------------------------------------------
+
+[[case]]
+name = "gguf-type-noargs"
+mode = "gguf-type"
+spec = "Per-verb usage strings (gguf-type row: `usage: gguf-type FILE   (a GGUF's general.file_type)` with the triple space)"
+args = ["gguf-type"]
+
+[[case]]
+name = "gguf-type-nonexistent"
+mode = "gguf-type"
+spec = "Flag table — gguf-type (any FILE → silent stderr+stdout, exit 1 [RV])"
+args = ["gguf-type", "/nonexistent.hgn"]
+
+[[case]]
+name = "gguf-type-junk"
+mode = "gguf-type"
+spec = "Flag table — gguf-type (non-GGUF bytes are equally silent, exit 1 [RV])"
+args = ["gguf-type", "@fixture/junk.bin"]
+
+[[case]]
+name = "gguf-type-minimal-gguf"
+mode = "gguf-type"
+spec = "Flag table — gguf-type (a minimal GGUF without the metadata KV section is equally silent, exit 1 [RV])"
+args = ["gguf-type", "@fixture/tensor-past-shard.gguf"]
+
+[[case]]
+name = "gguf-type-stub-gguf"
+mode = "gguf-type"
+spec = "Flag table — gguf-type (a 69-byte GGUF stub is equally silent, exit 1 [RV])"
+args = ["gguf-type", "@fixture/llama.gguf"]
+
+[[case]]
+name = "gguf-type-body"
+mode = "gguf-type"
+spec = "Deferred depths (printing general.file_type needs a real model GGUF carrying the metadata KV section)"
+args = ["gguf-type", "@repo/docs/analysis/evidence/halogen-tools/absent-model.gguf"]
+deferred = true
+reason = "general-file-type-printing-needs-real-model-gguf"
+
+# ---------------------------------------------------------------------------
+# calibrate — required gate, corpus opened and length-checked before the
+# checkpoint; `calibrate:`-prefixed refusals
+# ---------------------------------------------------------------------------
+
+[[case]]
+name = "calibrate-no-file"
+mode = "calibrate"
+spec = "Per-verb usage strings (calibrate row: the bare grammar line)"
+args = ["calibrate"]
+
+[[case]]
+name = "calibrate-missing-corpus"
+mode = "calibrate"
+spec = "Flag table — calibrate (--corpus and --hessians both required → usage, exit 2 [RV])"
+args = ["calibrate", "@repo/crates/cc-halogen-tools/contract-fixtures/mbad.bin", "--hessians", "@tmp/ca-hess.out"]
+
+[[case]]
+name = "calibrate-corpus-unreadable"
+mode = "calibrate"
+spec = "Flag table — calibrate (unreadable corpus → `calibrate: <path>: cannot open`, exit 2 [RV])"
+args = ["calibrate", "@repo/crates/cc-halogen-tools/contract-fixtures/mbad.bin", "--corpus", "/nonexistent.st", "--hessians", "@tmp/ca-hess.out"]
+
+[[case]]
+name = "calibrate-corpus-bad-header"
+mode = "calibrate"
+spec = "Flag table — calibrate (a 14-byte corpus → `calibrate: <path>: bad header length`, exit 2 [RV; the acceptance threshold above 14 bytes is deferred])"
+args = ["calibrate", "@repo/crates/cc-halogen-tools/contract-fixtures/mbad.bin", "--corpus", "@repo/crates/cc-halogen-tools/contract-fixtures/corpus-st-short.bin", "--hessians", "@tmp/ca-hess.out"]
+
+[[case]]
+name = "calibrate-body"
+mode = "calibrate"
+spec = "Deferred depths (the .st container acceptance, Hessians output and the MoE dump need a real corpus/checkpoint)"
+args = ["calibrate", "@repo/docs/analysis/evidence/halogen-tools/absent-real-checkpoint.hgn", "--corpus", "@repo/docs/analysis/evidence/halogen-tools/absent-corpus.st", "--hessians", "@tmp/ca-hess.out"]
+deferred = true
+reason = "st-container-format-not-reverse-engineered"
+
+# ---------------------------------------------------------------------------
+# draft-vocab — the multi-line usage block, rows open/parse classes,
+# --added syntax and vocabulary-range validation, category presence
+# ---------------------------------------------------------------------------
+
+[[case]]
+name = "draft-vocab-noargs"
+mode = "draft-vocab"
+spec = "Per-verb usage strings (draft-vocab row: the six-line block with the literal `usage: halogen-tools …` title)"
+args = ["draft-vocab"]
+
+[[case]]
+name = "draft-vocab-rows-unreadable"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (OUT present, rows missing → `draft-vocab: cannot open <rows>` on stderr, exit 1 [RV])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "/nonexistent.jsonl"]
+
+[[case]]
+name = "draft-vocab-bad-keys"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (a JSON object without cat/ids → `<path> line N: a row needs \"cat\" and \"ids\"`, exit 1 [RV])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-badkeys.jsonl"]
+
+[[case]]
+name = "draft-vocab-bad-json"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (a line whose first token after `{` is not a quoted string → `<path> line N: expected a string`, exit 1 [RV])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-badjson.jsonl"]
+
+[[case]]
+name = "draft-vocab-missing-category"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (structurally valid rows lacking chat-en → `draft-vocab: no rows of category chat-en (the base needs chat-en, code and agent)`, exit 1 [RV])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-alpha.jsonl"]
+
+[[case]]
+name = "draft-vocab-added-junk"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (a malformed --added value → the full usage block, exit 2 [RV])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-alpha.jsonl", "--added", "z"]
+
+[[case]]
+name = "draft-vocab-added-outside-vocab"
+mode = "draft-vocab"
+spec = "Flag table — draft-vocab (--vocab shrinking below the default added range → `draft-vocab: --added 248044:248077 is outside the vocabulary` with the SUBSTITUTED pair, exit 2 [RV])"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-alpha.jsonl", "--vocab", "100"]
+
+[[case]]
+name = "draft-vocab-taxonomy"
+mode = "draft-vocab"
+spec = "Deferred depths (the multilingual list arithmetic below category presence — `list en/ar … fewer than its 48049/32000` and the chat-ar requirement — is captured but not deciphered; the port stops silently at exit 1)"
+args = ["draft-vocab", "@tmp/dv-out.lists", "@repo/crates/cc-halogen-tools/contract-fixtures/dv-cat3.jsonl"]
+deferred = true
+reason = "multilingual-list-taxonomy-not-deciphered"
+
+# ---------------------------------------------------------------------------
+# head-calibrate — FILE + --out gate (the rounds brackets are honest),
+# the `halogen head:` loader dialect
+# ---------------------------------------------------------------------------
+
+[[case]]
+name = "head-calibrate-noargs"
+mode = "head-calibrate"
+spec = "Per-verb usage strings (head-calibrate row: the two-line block)"
+args = ["head-calibrate"]
+
+[[case]]
+name = "head-calibrate-missing-out"
+mode = "head-calibrate"
+spec = "Flag table — head-calibrate (FILE + --rounds present but --out absent → the usage block, exit 2 [RV])"
+args = ["head-calibrate", "@repo/crates/cc-halogen-tools/contract-fixtures/mbad.bin", "--rounds", "/nonexistent.log", "--rounds-sampled", "/nonexistent-s.log"]
+
+[[case]]
+name = "head-calibrate-head-unreadable"
+mode = "head-calibrate"
+spec = "Flag table — head-calibrate (unreadable HEAD → `halogen head: <path>: cannot read`, exit 1 [RV])"
+args = ["head-calibrate", "/nonexistent.hgn", "--rounds", "/nonexistent.log", "--rounds-sampled", "/nonexistent-s.log", "--out", "@tmp/hc-out.hgn"]
+
+[[case]]
+name = "head-calibrate-head-not-hgn"
+mode = "head-calibrate"
+spec = "Flag table — head-calibrate (non-HGN1 HEAD → `halogen head: <path>: not an .hgn file`, exit 1 — the terse dialect, never the shared loader's fuller wording [RV])"
+args = ["head-calibrate", "@repo/crates/cc-halogen-tools/contract-fixtures/mbad.bin", "--rounds", "/nonexistent.log", "--rounds-sampled", "/nonexistent-s.log", "--out", "@tmp/hc-out.hgn"]
+
+[[case]]
+name = "head-calibrate-body"
+mode = "head-calibrate"
+spec = "Deferred depths (cost-rule fitting needs a real head .hgn and rounds logs)"
+args = ["head-calibrate", "@repo/docs/analysis/evidence/halogen-tools/absent-real-head.hgn", "--rounds", "@repo/docs/analysis/evidence/halogen-tools/absent-rounds.log", "--out", "@tmp/hc-out.hgn"]
+deferred = true
+reason = "cost-rule-fitting-needs-real-head-and-rounds"
+
+# ---------------------------------------------------------------------------
+# head-extract — FILE + --out gate, the same `halogen head:` dialect
+# ---------------------------------------------------------------------------
+
+[[case]]
+name = "head-extract-noargs"
+mode = "head-extract"
+spec = "Per-verb usage strings (head-extract row: the single prefixed line)"
+args = ["head-extract"]
+
+[[case]]
+name = "head-extract-out-only"
+mode = "head-extract"
+spec = "Flag table — head-extract (--out present but no CHECKPOINT positional → usage, exit 2 [RV])"
+args = ["head-extract", "--out", "@tmp/he-out.hgn"]
+
+[[case]]
+name = "head-extract-fake-ckpt"
+mode = "head-extract"
+spec = "Flag table — head-extract (non-HGN1 checkpoint → `halogen head: <path>: not an .hgn file`, exit 1 [RV])"
+args = ["head-extract", "@repo/crates/cc-halogen-tools/contract-fixtures/mbad.bin", "--out", "@tmp/he-out.hgn"]
+
+[[case]]
+name = "head-extract-short-ckpt"
+mode = "head-extract"
+spec = "Flag table — head-extract (a 44-byte file gets the SAME not-an-.hgn wording — there is no shorter-than-a-header subclass on this path [RV])"
+args = ["head-extract", "@fixture/junk.bin", "--out", "@tmp/he-out.hgn"]
+
+[[case]]
+name = "head-extract-body"
+mode = "head-extract"
+spec = "Deferred depths (extraction needs a real checkpoint carrying a draft head)"
+args = ["head-extract", "@repo/docs/analysis/evidence/halogen-tools/absent-real-checkpoint.hgn", "--out", "@tmp/he-out.hgn"]
+deferred = true
+reason = "checkpoint-extraction-needs-real-checkpoint"
