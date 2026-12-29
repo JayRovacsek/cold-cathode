@@ -1,0 +1,5 @@
+# cmd: /nix/store/y68wxk0358ivvxn34mi71g52jdl70bi7-halogen-flash-server-0.26.0/bin/flash_serve-loom --help
+# rc: 2   (guarded: env -i, 12 s timeout, scratch HOME; no retries on failure)
+----- stdout -----
+----- stderr -----
+usage: flash_serve-loom --package DIR/model.json [--preset NAME] [--host H] [--port P] [--max-sessions N] --device=URI [Loom device flags]

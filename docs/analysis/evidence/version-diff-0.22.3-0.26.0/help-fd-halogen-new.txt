@@ -1,0 +1,18 @@
+# cmd: /nix/store/y68wxk0358ivvxn34mi71g52jdl70bi7-halogen-flash-server-0.26.0/opt/halogen/bin/halogen --help
+# rc: 0   (guarded: env -i, 12 s timeout, scratch HOME; no retries on failure)
+----- stdout -----
+halogen: one command for the server and the toolkit
+
+  halogen serve   [--models DIR] [--checkpoint FILE] [--port N]
+  halogen quant   SOURCE (--text FILE... | --records DIR | --calibration NAME) [--models DIR] [--name NAME] [--full] [--yes]
+  halogen calibrate (--text FILE... | --records DIR) --name NAME [--models DIR] [--checkpoint FILE] [--yes]
+  halogen tune    [--models DIR] --checkpoint FILE (--prompts FILE | --records DIR) [--calibrate-only] [--name NAME] [--yes]
+  halogen verify  FILE [--models DIR] [--base FILE] [--card FILE] [--measure] [--yes]
+  halogen card    FILE [--models DIR] [--write]
+  halogen profile [--models DIR] [--checkpoint FILE] (--prompts FILE | --records DIR) --name NAME [--yes]
+  halogen profile --compare A B [--models DIR]
+  halogen version
+  halogen help [COMMAND]
+
+--models DIR is needed once; it is remembered after. Exit codes: 0 done, 1 error, 2 usage, 3 refused, 4 not measured.
+----- stderr -----

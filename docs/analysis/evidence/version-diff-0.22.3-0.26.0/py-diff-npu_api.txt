@@ -1,0 +1,24 @@
+--- /nix/store/36y1vwsqv1vsys4svx0dmc2y4ka3mnlp-halogen-flash-server-0.22.3/share/halogen/tools/npu_api.py	1970-01-01 10:00:01.000000000 +1000
++++ /nix/store/y68wxk0358ivvxn34mi71g52jdl70bi7-halogen-flash-server-0.26.0/share/halogen/tools/npu_api.py	1970-01-01 10:00:01.000000000 +1000
+@@ -1221,6 +1221,21 @@
+         _RECORD_IDS = ids
+     return _RECORD_IDS
+ 
++GPU_MODELS = {"flash_next": ("halogen-qwen3.8-flash-next", "qwen38-flash-next-v2.hgn"),
++              "dense27": ("halogen-qwen3.8-27b", "qwen38-27b-ht4.hgn"),
++              "qwen4a3": ("halogen-qwen4-35b-a3b", "qwen4-35b-a3b-ht4.hgn")}
++
++def gpu_model_refusal(name, geom, loaded):
++    if not MODEL_NAME_CHECK or not isinstance(name, str) or not name or geom not in GPU_MODELS:
++        return None
++    low = name.lower()
++    for g, (mid, ckpt) in GPU_MODELS.items():
++        if g != geom and mid.lower() == low:
++            names = ", ".join(sorted(loaded)) or "none"
++            return (f"The model `{name}` is one of halogen's models but is not loaded here (loaded: {names}); "
++                    f"serve it by starting the server with HALOGEN_CHECKPOINT set to its checkpoint ({ckpt})")
++    return None
++
+ def unloaded_refusal(name, loaded):
+     if not MODEL_NAME_CHECK or not isinstance(name, str) or not name or name in loaded:
+         return None

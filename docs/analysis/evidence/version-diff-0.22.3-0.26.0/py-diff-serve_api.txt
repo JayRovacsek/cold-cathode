@@ -1,0 +1,7 @@
+# py-diff-serve_api.txt -- HEADER ONLY this round.
+# serve_api.py grew 8714 -> 11036 lines (+2322); full unified diff is ~3 klines of mostly-additive
+# Loom/CORS/observability work. Canonical extracts filed separately instead of a raw dump:
+#   routes: routes-old.txt / routes-new.txt (7 added literals, 0 removed -- SR-5/O80 CLOSED)
+#   defs:   defs-added.txt / defs-removed.txt (+54 serve_api, +1 npu_api, +3 tool_parse, 0 removed)
+#   synthesis: loom-integration-notes.txt (card parsing, refusal loci, BIN_WIRE/sock channels)
+# Reproduce the full body: diff -u $P22/share/halogen/tools/serve_api.py $P26/share/halogen/tools/serve_api.py

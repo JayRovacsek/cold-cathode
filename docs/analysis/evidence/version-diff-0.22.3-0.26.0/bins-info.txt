@@ -1,0 +1,345 @@
+# bins-info.txt -- round-2 binary/artefact census, v0.22.3 vs v0.26.0 (xrt-vendored packages)
+# Paths resolved at run time from .gcroot/ symlinks (never hardcoded):
+#   OLD = `.gcroot/halogen-flash-server-0.22.3-xrt-vendored` -> /nix/store/36y1vwsqv1vsys4svx0dmc2y4ka3mnlp-halogen-flash-server-0.22.3
+#   NEW = `.gcroot/halogen-flash-server-0.26.0-xrt-vendored` -> /nix/store/y68wxk0358ivvxn34mi71g52jdl70bi7-halogen-flash-server-0.26.0
+# Method: find(1) walk; sha256sum; file(1); readelf(1) for interp/build-id/symtab presence.
+# SAME-TAG PATCH NOTICE: a same-tag nix rebuild changes every ELF's bytes (loader/interp rewriting);
+# see the ORIGINAL-vs-vendored 0.22.3 comparison in package-tree-compare.txt.
+
+SIDE   PATH                                                  BYTES  SHA256
+0.22.3 ./bin/flash_serve                                 120616889  ff7de5c2b9dcdca42843673279bb4b6b75b59a962bcb1a68125e1b58132792cb
+0.22.3 ./bin/flash_serve-qwen4a3                         130488249  9aa5662869f7c61f10918aa3e5bd375bd06d5ccd28f273fc45a25f0e2ef18ef8
+0.22.3 ./bin/halogen-flash-server                             4203  67f94590f992820a1ea3e7c1428a02c68d21091c623b39a72a8a6c16590aba97
+0.22.3 ./bin/halogen-healthcheck                              1023  3c6f02a24da895653e9e35ee316f212747f49e5bbfc8a7e419dc336849555ecc
+0.22.3 ./bin/halogen-npu                                      1353  154d733a1cd706ec27ee5659b258f60afe84871fa53011f6d7c4fd42dbd7a675
+0.22.3 ./bin/halogen-tools                               120680681  bccd61bc66fbc81527bc5a372747b07acd03f032ea7b226acee45f2a7bf91d0d
+0.22.3 ./bin/halogen-tools-qwen4a3                       130547945  92680d20b5861916ce29790702449bf7e574076e3bc0a06073f53fa785c96cb4
+0.22.3 ./libexec/halogen-entrypoint.sh                      131294  277ae3fa6505b551b4b9f0c64ec803bb022aa6bc0c167632fa355ed1e9dac900
+0.22.3 ./libexec/halogen-npu.real                          4074889  3d0b6f3be790b64e67b9a66d0cc1103cda2ce2cfeb0977a68002c2a04991c5ee
+0.22.3 ./opt/halogen/draft-vocab.lists                      795612  cc322dc326c0ac39df81342211cbca196d83fc8dc3cc3a03d78120b5d1bf8c99
+0.22.3 ./opt/halogen/flash-tune.plan                        164948  43d5bf0de2dae75f50729a013f5b879c9e6e553ca395ed076473ea5c6d5552ec
+0.22.3 ./opt/halogen/npu/models.txt                          51336  eb434269616c65d6fc79d94c4f9ad8976e90cbff08f6a77c29e0a9229c5bc597
+0.22.3 ./opt/halogen/npu/xrt.sha256                            260  bb81dcb93ebad2ab83ce6b798dcf0088aa207c6f809234e8d4fb67d891c03957
+0.22.3 ./opt/halogen/npu/xrt.version                             7  fe4cdb1957a64adc109dc99a7734ed99a14af564af5b70ab8e6ee84b12ff96d4
+0.22.3 ./opt/xilinx/xrt/lib/libxrt_core.so.2               1389376  56fad67c5cd6464177fcd913b1b65fdfa0d66afa99fc0c6842634fffb3402527
+0.22.3 ./opt/xilinx/xrt/lib/libxrt_coreutil.so.2           7645112  7267014bf1f954a7f8ce9d3b4c1261b5c340ec050925ce6f1eada699dc701d8e
+0.22.3 ./opt/xilinx/xrt/lib/libxrt_driver_xdna.so.2         637584  4adc19ace3f8bcad2fbd5eb1964760d747c804111788f4c17e547d5ce961ec26
+0.22.3 ./share/halogen/tools/agent_guard.py                  23555  3e08f339fbb138e8998745b26aaad7472f41eebf919c7aba296c1cab73248847
+0.22.3 ./share/halogen/tools/bench-serving.py                 8674  59c4cc804fe9583cc950bcd54af8e3383ee21dec1b4424eaff3d4e077ba51f93
+0.22.3 ./share/halogen/tools/eval-prompts.json                1384  23df9feb5ec2b343f675bb08dc6c0c2286e17dd6d73acf4e7d363d0c0c49922b
+0.22.3 ./share/halogen/tools/guard_bridge.py                  1226  5d7157f91295f1574608dec0f038b6482148335aed6216d61d5df7802aceabdf
+0.22.3 ./share/halogen/tools/halogen-bench.py                 7802  76229d4343cc5fb6f9326ace64727f6296be2e4ea3922425d7367f19cd0048db
+0.22.3 ./share/halogen/tools/halogen_tools.py                11953  7d08616acbf45c88c9e47de32fc5a2b4ee327d23aa9b0486b654685587e0fd11
+0.22.3 ./share/halogen/tools/ht_hgn_ref.py                    3045  8d5ecce1d2f45e18e4ef3764a0bada640f2151118f1220c425c65a9e8b769e2b
+0.22.3 ./share/halogen/tools/lora_to_hgn.py                  23181  8f9234f6e93ca908fbc25f6476b88110222b2cb1fc279a0d008c7d4cc415088e
+0.22.3 ./share/halogen/tools/npu_api.py                     234667  630f51bb41d960a1dd11c81c0618ec8b75b500d0cab10a42874c47a913f64271
+0.22.3 ./share/halogen/tools/npu_guard_stream.py             16918  03f1b70d52c755131829f1bfa1f84d9265312abb5c4416f877e3806089b67e03
+0.22.3 ./share/halogen/tools/npu_sets.py                     32013  8dc13411d3d0145936c65f123dd8139c1f501a1dbaa7cbf552f08b1f9f43927d
+0.22.3 ./share/halogen/tools/request_records.py              34669  70d6dab692b458c2c377be8c8f28da9ece166ddb11937b1a535d6d316ff77faa
+0.22.3 ./share/halogen/tools/serve_api.py                   386521  a57cc1031a2738e42d962f7b7778b54c73cfb0a531dde46b1fa1dc9e29034f22
+0.22.3 ./share/halogen/tools/tool_parse.py                   23921  e074fe67d847fe9e4d4aa0a0e89a8c1e7e618328fa08cd22f62e59c219c2e339
+0.22.3 ./share/licenses/halogen-flash-server/npu/XRT-LICENSE        27877  2f92f3123e7b14734dd31a383b9c4c64d94511d9e9e7398e68d2602315838ce4
+0.22.3 ./share/licenses/halogen-flash-server/npu/XRT-NOTICE         5233  6896ea6b0bf3383c429bb6ebf93bc7db3cce346051584e4830ae0062f465a4d1
+0.22.3 ./share/licenses/halogen-flash-server/npu/xrt/ELFIO-LICENSE         1089  54e2f5ccbae52ada660f9a38658cac957506b3fb94871fc0f056e9916c34aa2f
+0.22.3 ./share/licenses/halogen-flash-server/npu/xrt/GSL-LICENSE         1157  4c21dc82a1c7186ea754fd59d504c00947953a3401fe8e24eaa44109ef8e2555
+0.22.3 ./share/licenses/halogen-flash-server/npu/xrt/GSL-ThirdPartyNotices         2022  691d94413053d5bda219c05f57739192b30c171db0925f3722604fe06f865d3b
+0.22.3 ./share/licenses/halogen-flash-server/npu/xrt/aiebu-LICENSE         1213  33414507547e55451fcf798cbd743a7cd34a17c582dd12234a4b840098b0b637
+0.22.3 ./share/licenses/halogen-flash-server/npu/xrt/aiebu-NOTICE         2449  35e475a69e559d632b3f18b9ba6466232c92226e935792ffd6d36417f66f7293
+0.26.0 ./bin/flash_serve                                 120748049  9dbc8c940735bf432d23a5e433ed0132e7dd92e280252e5492202be6f470e0c7
+0.26.0 ./bin/flash_serve-dense27                         133654545  6b2fb2f07fd1f315061ccaf72153840415be110bb09da0228cea9a81760b0a33
+0.26.0 ./bin/flash_serve-loom                             33779097  6825ceec894e6d64cd1f43fc2e36fc419c4bda88005daa3cc66fe679193f7614
+0.26.0 ./bin/flash_serve-qwen4a3                         159472473  b60b30e2560358a623427e235cac9529280a1b0bae421b1bdfac04d6456d75a0
+0.26.0 ./bin/halogen-flash-server                             4310  3e2f8fab0c13342b31378f9fb6ed5699ae25869fbf76bfa27cb467fbbd1aed37
+0.26.0 ./bin/halogen-healthcheck                              1023  3c6f02a24da895653e9e35ee316f212747f49e5bbfc8a7e419dc336849555ecc
+0.26.0 ./bin/halogen-npu                                      1353  11f5c68458a91f745c5a141d1586a42ec87983621e0e14502fafabf2e6e636c0
+0.26.0 ./bin/halogen-tools                               120754409  aa56ca4093669f314b623eaad2b644f2ceae9057985eff2bae72ea87bd1322c8
+0.26.0 ./bin/halogen-tools-dense27                       133665001  c9e536d2a028cd5644d7cd85157d95a05240fa3b142edd26a29147f3b1ae1c5c
+0.26.0 ./bin/halogen-tools-qwen4a3                       159318865  940a9bd3fa574ba19ffbf7e0ad5cc8e10c86d241e73930bfcf03223fbc9edde5
+0.26.0 ./libexec/halogen-entrypoint.sh                      148551  826bf3580f8a70701c7153b9a9c3a998aa4be4ac40a2cf8d92b4c8f4f4ff40c4
+0.26.0 ./libexec/halogen-npu.real                          4074889  3d0b6f3be790b64e67b9a66d0cc1103cda2ce2cfeb0977a68002c2a04991c5ee
+0.26.0 ./opt/halogen/bin/halogen                           1432048  93c2d2f9de017fe2d58cf250c555b2834a32244af4949a81c012036791beba97
+0.26.0 ./opt/halogen/bin/halogen-encode                    2196017  20b1a1038b317a6120a85f9f293f87c1d2fa3b7160e3bc1e16e0f08f3b635b6e
+0.26.0 ./opt/halogen/bin/halogen-kit                       8533472  72460e4e1f635d9ae885c17c4f4e470e9a06a93240680ad70d6e662fb7c9a5c9
+0.26.0 ./opt/halogen/dense27-tune.plan                       49028  4364b435638fd945e0336dcb9391ba9cd9f17c34e0f938820ba4c22abd1c1aa5
+0.26.0 ./opt/halogen/draft-vocab.lists                      795612  cc322dc326c0ac39df81342211cbca196d83fc8dc3cc3a03d78120b5d1bf8c99
+0.26.0 ./opt/halogen/flash-tune.plan                        164948  43d5bf0de2dae75f50729a013f5b879c9e6e553ca395ed076473ea5c6d5552ec
+0.26.0 ./opt/halogen/kit/verify_tasks.json                  290357  095b18e90d8de479ecbf550bfc5ce189df13682fb9e8dc6b5da51c3bd5badb42
+0.26.0 ./opt/halogen/loom-build.txt                            297  1b6c07028148abea49c9b34495068d3b4f23eaa89cc454aad6af1adf4994dc0c
+0.26.0 ./opt/halogen/npu/models.txt                          51336  eb434269616c65d6fc79d94c4f9ad8976e90cbff08f6a77c29e0a9229c5bc597
+0.26.0 ./opt/halogen/npu/xrt.sha256                            260  bb81dcb93ebad2ab83ce6b798dcf0088aa207c6f809234e8d4fb67d891c03957
+0.26.0 ./opt/halogen/npu/xrt.version                             7  fe4cdb1957a64adc109dc99a7734ed99a14af564af5b70ab8e6ee84b12ff96d4
+0.26.0 ./opt/halogen/quant/qwen4a3-stock-map.json           384242  d1a5d34176e36ff809c28ce70f936ad5d262ca810d032d1d826ff9169eb18765
+0.26.0 ./opt/halogen/quant/stock-map.json                   422199  acfa95cb5874d176f9f1126c1a47aa135ae6ab4f8650e96dfbfca0439912f0c4
+0.26.0 ./opt/halogen/qwen4a3-tune.plan                       58676  b15b83ca1cab3255c93278865f482ea21e3bcf2a5b54029e0cf68b6da57b3e34
+0.26.0 ./opt/xilinx/xrt/lib/libxrt_core.so.2               1389376  56fad67c5cd6464177fcd913b1b65fdfa0d66afa99fc0c6842634fffb3402527
+0.26.0 ./opt/xilinx/xrt/lib/libxrt_coreutil.so.2           7645112  7267014bf1f954a7f8ce9d3b4c1261b5c340ec050925ce6f1eada699dc701d8e
+0.26.0 ./opt/xilinx/xrt/lib/libxrt_driver_xdna.so.2         637584  4adc19ace3f8bcad2fbd5eb1964760d747c804111788f4c17e547d5ce961ec26
+0.26.0 ./share/halogen/r4_qwen4.hsaco                      1096640  8025ae913115f0983c9201922bb84fa1b580aa2c8460b4d44eadf804b38fbcfa
+0.26.0 ./share/halogen/tools/agent_guard.py                  23555  3e08f339fbb138e8998745b26aaad7472f41eebf919c7aba296c1cab73248847
+0.26.0 ./share/halogen/tools/bench-serving.py                 8674  59c4cc804fe9583cc950bcd54af8e3383ee21dec1b4424eaff3d4e077ba51f93
+0.26.0 ./share/halogen/tools/eval-prompts.json                1384  23df9feb5ec2b343f675bb08dc6c0c2286e17dd6d73acf4e7d363d0c0c49922b
+0.26.0 ./share/halogen/tools/guard_bridge.py                  1226  5d7157f91295f1574608dec0f038b6482148335aed6216d61d5df7802aceabdf
+0.26.0 ./share/halogen/tools/halogen-bench.py                 7802  76229d4343cc5fb6f9326ace64727f6296be2e4ea3922425d7367f19cd0048db
+0.26.0 ./share/halogen/tools/halogen_tools.py                11953  7d08616acbf45c88c9e47de32fc5a2b4ee327d23aa9b0486b654685587e0fd11
+0.26.0 ./share/halogen/tools/ht_hgn_ref.py                    3045  8d5ecce1d2f45e18e4ef3764a0bada640f2151118f1220c425c65a9e8b769e2b
+0.26.0 ./share/halogen/tools/loom_native.py                  85871  832277f0dce5ffb02662439d70ff723ea20a30535120e99265279dd8cb8d3c00
+0.26.0 ./share/halogen/tools/lora_to_hgn.py                  23181  8f9234f6e93ca908fbc25f6476b88110222b2cb1fc279a0d008c7d4cc415088e
+0.26.0 ./share/halogen/tools/npu_api.py                     235474  d0a636c364ad276f41c5f6d4185d4bb528b79f02883fbaa2a242ea35ecc270ae
+0.26.0 ./share/halogen/tools/npu_guard_stream.py             16918  03f1b70d52c755131829f1bfa1f84d9265312abb5c4416f877e3806089b67e03
+0.26.0 ./share/halogen/tools/npu_sets.py                     32013  8dc13411d3d0145936c65f123dd8139c1f501a1dbaa7cbf552f08b1f9f43927d
+0.26.0 ./share/halogen/tools/request_records.py              34669  70d6dab692b458c2c377be8c8f28da9ece166ddb11937b1a535d6d316ff77faa
+0.26.0 ./share/halogen/tools/serve_api.py                   501977  fe1a39938c7c6d7f2f994f1c7d879aaa2a852613d1ec5d7ee583ff8277a77143
+0.26.0 ./share/halogen/tools/tool_parse.py                   29005  bc5a66cbaa48c442e79395e86ec89498775f51f28d798116704c9e9ba6cef048
+0.26.0 ./share/licenses/halogen-flash-server/npu/XRT-LICENSE        27877  2f92f3123e7b14734dd31a383b9c4c64d94511d9e9e7398e68d2602315838ce4
+0.26.0 ./share/licenses/halogen-flash-server/npu/XRT-NOTICE         5233  6896ea6b0bf3383c429bb6ebf93bc7db3cce346051584e4830ae0062f465a4d1
+0.26.0 ./share/licenses/halogen-flash-server/npu/xrt/ELFIO-LICENSE         1089  54e2f5ccbae52ada660f9a38658cac957506b3fb94871fc0f056e9916c34aa2f
+0.26.0 ./share/licenses/halogen-flash-server/npu/xrt/GSL-LICENSE         1157  4c21dc82a1c7186ea754fd59d504c00947953a3401fe8e24eaa44109ef8e2555
+0.26.0 ./share/licenses/halogen-flash-server/npu/xrt/GSL-ThirdPartyNotices         2022  691d94413053d5bda219c05f57739192b30c171db0925f3722604fe06f865d3b
+0.26.0 ./share/licenses/halogen-flash-server/npu/xrt/aiebu-LICENSE         1213  33414507547e55451fcf798cbd743a7cd34a17c582dd12234a4b840098b0b637
+0.26.0 ./share/licenses/halogen-flash-server/npu/xrt/aiebu-NOTICE         2449  35e475a69e559d632b3f18b9ba6466232c92226e935792ffd6d36417f66f7293
+
+=================== ELF DETAIL (NEW 0.26.0) ===================
+--- ./bin/flash_serve
+ELF 64-bit LSB pie executable
+    x86-64
+    version 1 (SYSV)
+    dynamically linked
+    interpreter /nix/store/pqyiidz5mi73wv5f91d48s9plcqyj5bz-glibc-2.44-57/lib/ld-linux-x86-64.so.2
+    for GNU/Linux 3.2.0
+    stripped
+    interp: none
+    build-id: none
+    nm-symbols: 0  (stripped)
+    dyn:  0x000000000000001d (RUNPATH)            Library runpath: [/nix/store/p3d8spgwb1wgp5xycsdzjx8zb33dwfn1-hipblaslt-7.2.4/lib:/nix/store/nyccgqvlq59jxsk7klrxipq260l1ibin-clr-7.2.4/lib:/nix/store/7a2cjhcgzyym5zaz6m4fksw47qvm150w-gcc-16.2.0-lib/lib]
+--- ./bin/flash_serve-dense27
+ELF 64-bit LSB pie executable
+    x86-64
+    version 1 (SYSV)
+    dynamically linked
+    interpreter /nix/store/pqyiidz5mi73wv5f91d48s9plcqyj5bz-glibc-2.44-57/lib/ld-linux-x86-64.so.2
+    for GNU/Linux 3.2.0
+    stripped
+    interp: none
+    build-id: none
+    nm-symbols: 0  (stripped)
+    dyn:  0x000000000000001d (RUNPATH)            Library runpath: [/nix/store/p3d8spgwb1wgp5xycsdzjx8zb33dwfn1-hipblaslt-7.2.4/lib:/nix/store/nyccgqvlq59jxsk7klrxipq260l1ibin-clr-7.2.4/lib:/nix/store/7a2cjhcgzyym5zaz6m4fksw47qvm150w-gcc-16.2.0-lib/lib]
+--- ./bin/flash_serve-loom
+ELF 64-bit LSB pie executable
+    x86-64
+    version 1 (SYSV)
+    dynamically linked
+    interpreter /nix/store/pqyiidz5mi73wv5f91d48s9plcqyj5bz-glibc-2.44-57/lib/ld-linux-x86-64.so.2
+    BuildID[sha1]=af6811992e598e765dd7cceeaf0e4aa5eac2d438
+    for GNU/Linux 3.2.0
+    not stripped
+    interp: none
+    build-id: (see the file(1) line above)
+    nm-symbols: 51713  (symbolised)
+    dyn:  0x000000000000001d (RUNPATH)            Library runpath: [/nix/store/7a2cjhcgzyym5zaz6m4fksw47qvm150w-gcc-16.2.0-lib/lib]
+--- ./bin/flash_serve-qwen4a3
+ELF 64-bit LSB pie executable
+    x86-64
+    version 1 (SYSV)
+    dynamically linked
+    interpreter /nix/store/pqyiidz5mi73wv5f91d48s9plcqyj5bz-glibc-2.44-57/lib/ld-linux-x86-64.so.2
+    for GNU/Linux 3.2.0
+    stripped
+    interp: none
+    build-id: none
+    nm-symbols: 0  (stripped)
+    dyn:  0x000000000000001d (RUNPATH)            Library runpath: [/nix/store/p3d8spgwb1wgp5xycsdzjx8zb33dwfn1-hipblaslt-7.2.4/lib:/nix/store/nyccgqvlq59jxsk7klrxipq260l1ibin-clr-7.2.4/lib:/nix/store/7a2cjhcgzyym5zaz6m4fksw47qvm150w-gcc-16.2.0-lib/lib]
+--- ./bin/halogen-tools
+ELF 64-bit LSB pie executable
+    x86-64
+    version 1 (SYSV)
+    dynamically linked
+    interpreter /nix/store/pqyiidz5mi73wv5f91d48s9plcqyj5bz-glibc-2.44-57/lib/ld-linux-x86-64.so.2
+    for GNU/Linux 3.2.0
+    stripped
+    interp: none
+    build-id: none
+    nm-symbols: 0  (stripped)
+    dyn:  0x000000000000001d (RUNPATH)            Library runpath: [/nix/store/p3d8spgwb1wgp5xycsdzjx8zb33dwfn1-hipblaslt-7.2.4/lib:/nix/store/nyccgqvlq59jxsk7klrxipq260l1ibin-clr-7.2.4/lib:/nix/store/7a2cjhcgzyym5zaz6m4fksw47qvm150w-gcc-16.2.0-lib/lib]
+--- ./bin/halogen-tools-dense27
+ELF 64-bit LSB pie executable
+    x86-64
+    version 1 (SYSV)
+    dynamically linked
+    interpreter /nix/store/pqyiidz5mi73wv5f91d48s9plcqyj5bz-glibc-2.44-57/lib/ld-linux-x86-64.so.2
+    for GNU/Linux 3.2.0
+    stripped
+    interp: none
+    build-id: none
+    nm-symbols: 0  (stripped)
+    dyn:  0x000000000000001d (RUNPATH)            Library runpath: [/nix/store/p3d8spgwb1wgp5xycsdzjx8zb33dwfn1-hipblaslt-7.2.4/lib:/nix/store/nyccgqvlq59jxsk7klrxipq260l1ibin-clr-7.2.4/lib:/nix/store/7a2cjhcgzyym5zaz6m4fksw47qvm150w-gcc-16.2.0-lib/lib]
+--- ./bin/halogen-tools-qwen4a3
+ELF 64-bit LSB pie executable
+    x86-64
+    version 1 (SYSV)
+    dynamically linked
+    interpreter /nix/store/pqyiidz5mi73wv5f91d48s9plcqyj5bz-glibc-2.44-57/lib/ld-linux-x86-64.so.2
+    for GNU/Linux 3.2.0
+    stripped
+    interp: none
+    build-id: none
+    nm-symbols: 0  (stripped)
+    dyn:  0x000000000000001d (RUNPATH)            Library runpath: [/nix/store/p3d8spgwb1wgp5xycsdzjx8zb33dwfn1-hipblaslt-7.2.4/lib:/nix/store/nyccgqvlq59jxsk7klrxipq260l1ibin-clr-7.2.4/lib:/nix/store/7a2cjhcgzyym5zaz6m4fksw47qvm150w-gcc-16.2.0-lib/lib]
+--- ./libexec/halogen-npu.real
+ELF 64-bit LSB pie executable
+    x86-64
+    version 1 (GNU/Linux)
+    dynamically linked
+    interpreter /nix/store/pqyiidz5mi73wv5f91d48s9plcqyj5bz-glibc-2.44-57/lib/ld-linux-x86-64.so.2
+    for GNU/Linux 3.2.0
+    BuildID[sha1]=d29d957749b6e83030d535904eda239e1cd4105b
+    stripped
+    interp: none
+    build-id: (see the file(1) line above)
+    nm-symbols: 0  (stripped)
+    dyn:  0x000000000000001d (RUNPATH)            Library runpath: [/nix/store/7a2cjhcgzyym5zaz6m4fksw47qvm150w-gcc-16.2.0-lib/lib]
+--- ./opt/halogen/bin/halogen
+ELF 64-bit LSB executable
+    x86-64
+    version 1 (SYSV)
+    statically linked
+    BuildID[sha1]=bc6cec34bae42bd4f79d0bae1e3cc7042929e29c
+    stripped
+    interp: none
+    build-id: (see the file(1) line above)
+    nm-symbols: 0  (stripped)
+    dyn: no rpath/runpath
+--- ./opt/halogen/bin/halogen-encode
+ELF 64-bit LSB pie executable
+    x86-64
+    version 1 (SYSV)
+    dynamically linked
+    interpreter /nix/store/pqyiidz5mi73wv5f91d48s9plcqyj5bz-glibc-2.44-57/lib/ld-linux-x86-64.so.2
+    for GNU/Linux 3.2.0
+    stripped
+    interp: none
+    build-id: none
+    nm-symbols: 0  (stripped)
+    dyn:  0x000000000000001d (RUNPATH)            Library runpath: [/nix/store/nyccgqvlq59jxsk7klrxipq260l1ibin-clr-7.2.4/lib:/nix/store/7a2cjhcgzyym5zaz6m4fksw47qvm150w-gcc-16.2.0-lib/lib]
+--- ./opt/halogen/bin/halogen-kit
+ELF 64-bit LSB executable
+    x86-64
+    version 1 (SYSV)
+    statically linked
+    BuildID[sha1]=f953d5aedd5e8e6e98ae1fc4470bcbae504b4a5b
+    stripped
+    interp: none
+    build-id: (see the file(1) line above)
+    nm-symbols: 0  (stripped)
+    dyn: no rpath/runpath
+--- ./opt/xilinx/xrt/lib/libxrt_core.so.2
+ELF 64-bit LSB shared object
+    x86-64
+    version 1 (GNU/Linux)
+    dynamically linked
+    BuildID[sha1]=5ca84a62a1a77f3260c9ec5c2bf0e2bc8a098f5e
+    stripped
+    interp: none
+    build-id: (see the file(1) line above)
+    nm-symbols: 0  (stripped)
+    dyn:  0x000000000000001d (RUNPATH)            Library runpath: [$ORIGIN/../lib:$ORIGIN/../..:$ORIGIN/../../lib]
+--- ./opt/xilinx/xrt/lib/libxrt_coreutil.so.2
+ELF 64-bit LSB shared object
+    x86-64
+    version 1 (GNU/Linux)
+    dynamically linked
+    BuildID[sha1]=2153cbf5f5db87cb98aa7a4af740d91e37cc4f11
+    stripped
+    interp: none
+    build-id: (see the file(1) line above)
+    nm-symbols: 0  (stripped)
+    dyn:  0x000000000000001d (RUNPATH)            Library runpath: [$ORIGIN/../lib:$ORIGIN/../..:$ORIGIN/../../lib]
+--- ./opt/xilinx/xrt/lib/libxrt_driver_xdna.so.2
+ELF 64-bit LSB shared object
+    x86-64
+    version 1 (GNU/Linux)
+    dynamically linked
+    BuildID[sha1]=bf2ba41fdb15e46d498a4a3ff1fbb4906d3ca878
+    stripped
+    interp: none
+    build-id: (see the file(1) line above)
+    nm-symbols: 0  (stripped)
+    dyn: no rpath/runpath
+--- ./share/halogen/r4_qwen4.hsaco
+ELF 64-bit LSB shared object
+    AMD GPU architecture version 1
+    dynamically linked
+    not stripped
+    interp: none
+    build-id: none
+    nm-symbols: 114  (symbolised)
+    dyn: no rpath/runpath
+
+=================== ELF DETAIL (OLD 0.22.3, contrast) ===================
+--- ./bin/flash_serve
+ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /nix/store/pqyiidz5mi73wv5f91d48s9plcqyj5bz-glibc-2
+    nm-symbols: 0  (stripped)
+--- ./bin/flash_serve-qwen4a3
+ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /nix/store/pqyiidz5mi73wv5f91d48s9plcqyj5bz-glibc-2
+    nm-symbols: 0  (stripped)
+--- ./bin/halogen-tools
+ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /nix/store/pqyiidz5mi73wv5f91d48s9plcqyj5bz-glibc-2
+    nm-symbols: 0  (stripped)
+--- ./bin/halogen-tools-qwen4a3
+ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /nix/store/pqyiidz5mi73wv5f91d48s9plcqyj5bz-glibc-2
+    nm-symbols: 0  (stripped)
+--- ./libexec/halogen-npu.real
+ELF 64-bit LSB pie executable, x86-64, version 1 (GNU/Linux), dynamically linked, interpreter /nix/store/pqyiidz5mi73wv5f91d48s9plcqyj5bz-gl
+    nm-symbols: 0  (stripped)
+--- ./opt/xilinx/xrt/lib/libxrt_core.so.2
+ELF 64-bit LSB shared object, x86-64, version 1 (GNU/Linux), dynamically linked, BuildID[sha1]=5ca84a62a1a77f3260c9ec5c2bf0e2bc8a098f5e, str
+    nm-symbols: 0  (stripped)
+--- ./opt/xilinx/xrt/lib/libxrt_coreutil.so.2
+ELF 64-bit LSB shared object, x86-64, version 1 (GNU/Linux), dynamically linked, BuildID[sha1]=2153cbf5f5db87cb98aa7a4af740d91e37cc4f11, str
+    nm-symbols: 0  (stripped)
+--- ./opt/xilinx/xrt/lib/libxrt_driver_xdna.so.2
+ELF 64-bit LSB shared object, x86-64, version 1 (GNU/Linux), dynamically linked, BuildID[sha1]=bf2ba41fdb15e46d498a4a3ff1fbb4906d3ca878, str
+    nm-symbols: 0  (stripped)
+
+=================== COMMON-FILE CONTENT DELTA (old-vs-new sha comparison) ===================
+CHANGED    ./bin/flash_serve                              ff7de5c2b9dc -> 9dbc8c940735
+CHANGED    ./bin/flash_serve-qwen4a3                      9aa5662869f7 -> b60b30e25603
+CHANGED    ./bin/halogen-flash-server                     67f94590f992 -> 3e2f8fab0c13
+IDENTICAL  ./bin/halogen-healthcheck                      3c6f02a24da8
+CHANGED    ./bin/halogen-npu                              154d733a1cd7 -> 11f5c68458a9
+CHANGED    ./bin/halogen-tools                            bccd61bc66fb -> aa56ca409366
+CHANGED    ./bin/halogen-tools-qwen4a3                    92680d20b586 -> 940a9bd3fa57
+CHANGED    ./libexec/halogen-entrypoint.sh                277ae3fa6505 -> 826bf3580f8a
+IDENTICAL  ./libexec/halogen-npu.real                     3d0b6f3be790
+IDENTICAL  ./opt/halogen/draft-vocab.lists                cc322dc326c0
+IDENTICAL  ./opt/halogen/flash-tune.plan                  43d5bf0de2da
+IDENTICAL  ./opt/halogen/npu/models.txt                   eb434269616c
+IDENTICAL  ./opt/halogen/npu/xrt.sha256                   bb81dcb93eba
+IDENTICAL  ./opt/halogen/npu/xrt.version                  fe4cdb1957a6
+IDENTICAL  ./opt/xilinx/xrt/lib/libxrt_core.so.2          56fad67c5cd6
+IDENTICAL  ./opt/xilinx/xrt/lib/libxrt_coreutil.so.2      7267014bf1f9
+IDENTICAL  ./opt/xilinx/xrt/lib/libxrt_driver_xdna.so.2   4adc19ace3f8
+IDENTICAL  ./share/halogen/tools/agent_guard.py           3e08f339fbb1
+IDENTICAL  ./share/halogen/tools/bench-serving.py         59c4cc804fe9
+IDENTICAL  ./share/halogen/tools/eval-prompts.json        23df9feb5ec2
+IDENTICAL  ./share/halogen/tools/guard_bridge.py          5d7157f91295
+IDENTICAL  ./share/halogen/tools/halogen-bench.py         76229d4343cc
+IDENTICAL  ./share/halogen/tools/halogen_tools.py         7d08616acbf4
+IDENTICAL  ./share/halogen/tools/ht_hgn_ref.py            8d5ecce1d2f4
+IDENTICAL  ./share/halogen/tools/lora_to_hgn.py           8f9234f6e93c
+CHANGED    ./share/halogen/tools/npu_api.py               630f51bb41d9 -> d0a636c364ad
+IDENTICAL  ./share/halogen/tools/npu_guard_stream.py      03f1b70d52c7
+IDENTICAL  ./share/halogen/tools/npu_sets.py              8dc13411d3d0
+IDENTICAL  ./share/halogen/tools/request_records.py       70d6dab692b4
+CHANGED    ./share/halogen/tools/serve_api.py             a57cc1031a27 -> fe1a39938c7c
+CHANGED    ./share/halogen/tools/tool_parse.py            e074fe67d847 -> bc5a66cbaa48
+IDENTICAL  ./share/licenses/halogen-flash-server/LICENSE.md 58f970ff94fb
+CHANGED    ./share/licenses/halogen-flash-server/THIRD-PARTY-NOTICES.md 055c827f3465 -> d1d5d0772b77
+IDENTICAL  ./share/licenses/halogen-flash-server/npu/NPU-NOTICES.md 8908fbd49a53
+IDENTICAL  ./share/licenses/halogen-flash-server/npu/XRT-LICENSE 2f92f3123e7b
+IDENTICAL  ./share/licenses/halogen-flash-server/npu/XRT-NOTICE 6896ea6b0bf3
+IDENTICAL  ./share/licenses/halogen-flash-server/npu/xrt/ELFIO-LICENSE 54e2f5ccbae5
+IDENTICAL  ./share/licenses/halogen-flash-server/npu/xrt/GSL-LICENSE 4c21dc82a1c7
+IDENTICAL  ./share/licenses/halogen-flash-server/npu/xrt/GSL-ThirdPartyNotices 691d94413053
+IDENTICAL  ./share/licenses/halogen-flash-server/npu/xrt/aiebu-LICENSE 33414507547e
+IDENTICAL  ./share/licenses/halogen-flash-server/npu/xrt/aiebu-NOTICE 35e475a69e55
+totals: identical=30 changed=11

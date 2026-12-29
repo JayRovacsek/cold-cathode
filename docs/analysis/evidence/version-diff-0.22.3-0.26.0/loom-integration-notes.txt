@@ -1,0 +1,94 @@
+# loom-integration-notes.txt -- round-2 synthesis: how 0.26.0 actually wires Loom through the stack
+
+Sources: package share/halogen/tools/{serve_api,loom_native,npu_api,tool_parse}.py, the packaged
+entrypoint (tag-faithful, see entrypoint-translation-audit.txt), token catalogues
+(cli-tokens-flash_serve-loom.txt, newenvs-flash_serve-loom.txt), guarded help capture
+(help-flash_serve-loom-new.txt), docs/loom.md (round-1 snapshot). Purpose: feed the objectives'
+KEY-UNKNOWN #2 (inline-python interop) and the O68/O80/O89/O90/O91 resolutions.
+
+## 1. Engine side (`bin/flash_serve-loom`, 33.8 MB, UNSTRIPPED -- unique among engine ELFs)
+
+- Usage line (captured, rc 2): `flash_serve-loom --package DIR/model.json [--preset NAME]
+  [--host H] [--port P] [--max-sessions N] --device=URI [Loom device flags]`
+  -- exact match to the launcher's engine_argv() construction (O68); the launcher's extra flags
+  (--ctx=, --sampler=, --pool_backing=elastic, --memory_bytes=, --logprobs=1) fall under
+  "[Loom device flags]" and are accepted by the binary's 36-token CLI catalogue.
+- HALOGEN_* env surface is SMALL and purposeful (17 identifiers -- vs 483/591 on the native
+  engines): cache family (CACHE_DIR, CACHE_DISK_GIB, CACHE_EVICT, CACHE_KEY, CACHE_MARKS,
+  CACHE_PRUNE_OLD), SCHEMA_INT_BOUNDS + SCHEMA_LENIENT (shared with FE -- cross-layer contract),
+  LOGITS (card logits-export gate companion), LOOM_LOOKUP, IMAGE/MESH_RENDER_LIMIT_S,
+  MESH_TMP_DIR, RECLAIM_OVERLAP, ENGINE_SOCK, BINDINGS, DUMP.
+- Route literals embedded in the binary include the six FE window routes PLUS internal-looking
+  /v1/systemone, /v1/checkpoints/, /v1/sequences, /v1/embeddings, /tokenize, /cache -- string
+  evidence only; external exposure NOT claimed (device-bound behaviour unverifiable on this host).
+- Identity anchor: opt/halogen/loom-build.txt records fork d872625f81 + patch d09a912c228497e4,
+  clang 20.1.2, and the PRISTINE build hash 066be276…; the packaged copy differs solely by
+  autoPatchelf rewriting (INTERP -> nix glibc; BUILD-ID af681199… present).
+
+## 2. Front-end side (serve_api.py +2322 lines; new module loom_native.py 1870 lines / 65 defs)
+
+Card architecture (all READ-verified this round):
+
+- `loom_native.mode_of(engine)`: HALOGEN_LOOM_MODE env (native|token) overrides; else native iff
+  package carries llm_config.json, or the tokenizer has NO chat template; else token. Reasons are
+  human-readable strings -- the "startup log says which was picked and why" contract from loom.md,
+  implemented HERE (FE), not in the engine.
+- `is_package_folder(where)` (serve_api L5288ff): TRIAGE = model.json present AND NOT
+  tokenizer_config.json present AND (tokenizer.json present OR is_loom_non_text_package). The
+  LAUNCHER's loom_package() predicate is TWO-condition (dir + model.json only). DIVERGENCE RISK:
+  a folder with model.json + tokenizer_config.json dispatches to flash_serve-loom at launch yet is
+  NOT a package folder for the FE tokenizer/serving path. Upstream ships this asymmetry; our port
+  must either mirror it (quirk parity, recommended default per R4) or file it upstream. Objectived
+  as O90.
+- `is_loom_non_text_package` <-> `_LOOM_NO_ROOT_TOK_KINDS = {recognition, speech, image, mesh}`:
+  EXACTLY the launcher's self-tokenising kind set (need_tokenizer branch) -- the two projections
+  AGREE on well-formed cards (cross-validated this round).
+- `loom_package_service_kinds(where)`: FE projects ALL services' kinds as a SET; the launcher's
+  inline python projects ONE kind (preset-service first, then singleton, then text preference).
+  Different purposes, consistent semantics -- but two parsing implementations of the same card
+  schema (the duplication KEY-UNKNOWN #2 warns about).
+- `load_serving_tokenizer`: package's own tokenizer.json loaded via PreTrainedTokenizerFast with
+  NATIVE_SPLIT_STATE="the Loom package's own tokenizer.json (the package renders its chat)";
+  `tokenizer-compat` directory handling is new.
+- Embedding packages: NOT in _LOOM_NO_ROOT_TOK_KINDS and there is no FE refusal literal for them
+  -- "Embedding packages are not served" (loom.md) must be enforced ENGINE-side (card kind check at
+  load). Unverifiable without a device/Ghidra depth pass -> deferred-to-rea (see ROUND2-SLOTS).
+
+Refusal-wording cluster (FE; new parity targets -- feeds O89):
+
+- Template: `"<what> is not supported by the Loom engine (<why>). Omit it: a request served
+  without it would be indistinguishable, from the response, from one that honoured it. /health
+  reports `checkpoint_format`."` (loom_refusal(), HTTP 400)
+- Instances captured verbatim in loom_check_serve(): strict tools ("send the tools without
+  `strict`"), HALOGEN_THINK_PRESENCE_PENALTY ("its sampler overlay counts the whole reply, not the
+  think block alone"), images ("the token entry carries no media yet"), keep/fork ("it has no
+  kept state"), several API keys ("its prompt cache cannot keep keys apart; serve one key"),
+  max_thinking_tokens ("it cannot close a think block at a budget").
+- `LOOM_NOT_IMPLEMENTED` list surfaces on /health.not_implemented and prunes
+  supported/sampling.thinking_answer_room="not enforced by the Loom engine",
+  sampling.implemented restricted to temperature/top_p/top_k/seed (matches loom.md limits).
+
+## 3. New IPC/channel surface (feeds O87)
+
+- serve_api gains `--engine` accepting `unix:PATH` (argparse help: "the Flash engine's HOST:PORT,
+  unix:PATH, or none"); Engine.__init__ takes sock; asyncio.open_unix_connection path at L2795.
+- Engine capability `bin_gen` + global `HALOGEN_BIN_WIRE` (default ON; escapes: 0/off/false/no):
+  `use_bin = BIN_WIRE and self.info.get("bin_gen")` -- a binary generation-wire protocol toggle.
+- qwen4a3 engine binary correspondingly gained `--sock PATH` (cli-tokens delta; second usage line
+  with --sock; HALOGEN_ENGINE_SOCK appears in the loom env set too).
+- The PACKAGED entrypoint never passes unix: (grep zero) -- the channel is operator-reachable via
+  manual --engine, not part of the default launch path. Matrix scope: protocol-parity tests for
+  cc-flash-serve should cover socket transport + bin-wire framing as OPTIONAL surfaces.
+
+## 4. Adjacent FE contract deltas captured (feed O88/O91)
+
+- npu_api.py: `GPU_MODELS` registry + `gpu_model_refusal()` -- requesting another halogen GPU
+  model's id (e.g. halogen-qwen3.8-27b on a qwen4a3 server) yields the 404-class refusal
+  "The model `<name>` is one of halogen's models but is not loaded here (loaded: <names>); serve
+  it by starting the server with HALOGEN_CHECKPOINT set to its checkpoint (<ckpt>)"
+  (gated by HALOGEN_MODEL_NAME_CHECK). This is the 0.23.5 #322 fix, now byte-confirmed.
+- tool_parse.py (+115): STRING_OR union type, _no_constant/_finite/_streams_as_text (enum >128
+  degradation, #292 class), SYSTEM_TURN_KEY="_halogen_system_turn" (system-turn tracking for
+  composable context). Numerics-adjacent; contract-visible only through schema behaviour.
+- reply_ids_active(): HALOGEN_REPLY_IDS recording activates only when engine cache_mode >= 2 AND
+  checkpoint_format != "loom" -- cross-feature gating to encode in matrices (O91).

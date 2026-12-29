@@ -1,0 +1,8 @@
+# cli-tokens-added-flash_serve-qwen4a3.txt -- flags+message-initial deltas vs 0.22.3.
+## flags added:
+--so1
+--sock
+## messages added:
+usage: %s [--ck FILE] [--port P] [--bind ADDR] [--sock PATH] [--slots B] [--ctx N] [--max-tok N] [--kv-pool POSITIONS]
+## messages removed:
+usage: %s [--ck FILE] [--port P] [--bind ADDR] [--slots B] [--ctx N] [--max-tok N] [--kv-pool POSITIONS]

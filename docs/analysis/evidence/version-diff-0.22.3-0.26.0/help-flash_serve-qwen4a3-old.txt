@@ -1,0 +1,5 @@
+# cmd: /nix/store/36y1vwsqv1vsys4svx0dmc2y4ka3mnlp-halogen-flash-server-0.22.3/bin/flash_serve-qwen4a3 --help
+# rc: 2   (guarded: env -i, 12 s timeout, scratch HOME; no retries on failure)
+----- stdout -----
+----- stderr -----
+usage: /nix/store/36y1vwsqv1vsys4svx0dmc2y4ka3mnlp-halogen-flash-server-0.22.3/bin/flash_serve-qwen4a3 [--ck FILE] [--port P] [--bind ADDR] [--slots B] [--ctx N] [--max-tok N] [--kv-pool POSITIONS]

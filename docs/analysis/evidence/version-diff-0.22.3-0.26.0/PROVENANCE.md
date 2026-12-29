@@ -72,3 +72,47 @@ Entrypoint HALOGEN_* identifier census: 130 -> 175 unique identifiers; the comm-
 EXACTLY 45 NEW + 0 REMOVED (130+45=175, arithmetically closed -- the earlier draft note of
 "+43" was a miscount; the authoritative list is env-delta-entrypoint.txt, recounted mechanically
 by the generating script).
+
+---
+
+## ROUND 2 ADDENDUM (binary triangulation; appended 2026-12-29, later same day)
+
+References (resolved at run time via readlink on the gcroot symlinks; paths never hardcoded in
+committed configs):
+
+| side | gcroot name | store output (observation-time) |
+|------|-------------|----------------------------------|
+| NEW pkg  | `.gcroot/halogen-flash-server-0.26.0-xrt-vendored` | /nix/store/y68wxk0358ivvxn34mi71g52jdl70bi7-halogen-flash-server-0.26.0 |
+| OLD pkg  | `.gcroot/halogen-flash-server-0.22.3-xrt-vendored` | /nix/store/36y1vwsqv1vsys4svx0dmc2y4ka3mnlp-halogen-flash-server-0.22.3 |
+| OLD hist | `.gcroot/halogen-flash-server-0.22.3` (pre-XRT original) | /nix/store/gncmmh5332zygm0my4dbwhblaza48g41-halogen-flash-server-0.22.3 |
+| NEW image| `.gcroot/docker-image-halogen-flash-server-0.26.0` | OCI digest sha256:4f6363f2200d61eaf1dec68b557bcce3bd35e650fc071bbdb953a92efd03a530 (registry tag UNPREFIXED 0.26.0; v0.26.0 -> MANIFEST_UNKNOWN) |
+
+Sidecar labelling adopted verbatim from the builder lane (xrt-vendor/PROVENANCE.md): engine ELFs
+are IMAGE-ARTEFACT SIDEARS carried into the packages, not reproducible source builds. Independently
+confirmed this round: even two nix builds OF THE SAME TAG differ in every patched ELF's bytes
+(original-vs-rebuilt 0.22.3 table in package-tree-compare.txt) because autoPatchelf rewrites
+interpreters/RPATHs -- therefore all parity claims in round 2 rest on CONTRACT evidence (tokens,
+wordings, rc, sha of UNPATCHED data files), never on cross-build ELF hashes.
+
+Methods added this round: binutils census (bins-info.txt: size/sha256/ELF class/interp/build-id/
+nm-symtab/RUNPATH per file, both sides), guarded usage captures (help-*.txt with rc meta; engines
+rc 2, tools/front-doors rc 0, healthcheck rc 1 silent on this host), strings token catalogues
+(deviation: catalogues of four parity-relevant token classes instead of round-1 full string dumps;
+reproduction command recorded in token-catalogs header), package-vs-tag entrypoint translation
+audit (FAITHFUL -- entrypoint-translation-audit.txt), python module diffs narrowed to the three
+CHANGED modules + new loom_native.py, and a 16-cell controlled reproduction retiring the builder
+lane's claimed npu cross-version stderr delta as a measurement artifact (npu-repro.txt).
+
+Decompilation tier: Ghidra 12.1.4 via REA 6.8.0 confirmed healthy (rea doctor); a bounded
+`rea analyze` pass against bin/flash_serve-loom (the UNSTRIPPED engine, 51,713 symbols) was
+attempted with snapshot output under .tmp/vdiff23/r2/; outcome recorded in ROUND2-SLOTS.md.
+Engine-internal behaviour that requires a GPU/XRT device remains deferred (no such device on this
+host -- the builder lane's own limit statement applies equally here).
+
+Builder-lane integrity checks performed (all PASSED except the one harness asymmetry reported,
+not fixed, per mission constraint): XRT trio sha256sum -c from the lib directory (3/3 OK,
+xrt.version 2.27.0); halogen-npu.real byte-identity across generations; loom-build.txt hash
+relation explained (patchelf rewrite; pristine hash 066be276… remains canonical for the
+unpatched artefact); entrypoint translation faithfulness. The IMPACT-MATRICES cross-version
+stderr-delta claim is superseded by npu-repro.txt.
+

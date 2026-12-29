@@ -41,3 +41,18 @@ These CHANGE what the probe must tolerate/assert, gathered from changelog + api.
 
 No other healthcheck-adjacent script exists in-repo; deploy/host/halogen-fabric-clock(.service)
 untouched (identical) -- NPU clock-holder side stays as-is.
+
+---
+
+## ROUND-2 ADDENDUM -- verdict: NIL delta, formally closed
+
+The built-package census (package-tree-compare.txt) settles the reserved slot outright:
+`bin/halogen-healthcheck` is BYTE-IDENTICAL between the 0.22.3 and 0.26.0 xrt-vendored packages
+(sha256 3c6f02a24da895653e9e35ee316f212747f49e5bbfc8a7e419dc336849555ecc both sides; it is the
+only file in either bin/ that survived the rebuild unmolested, being a shell script rather than an
+ELF). There is consequently no healthcheck.diff to write, and objective O85's assumption "byte
+change unlikely" is upgraded to PROVEN. The seven contract deltas listed above remain the real
+work list -- they live in the FE/engine/semantics layers, not in the probe script. Guarded bare
+invocation on this host (help-healthcheck-new-bare.txt): rc 1, silent -- the probe is env/URL
+driven and answers nothing without a live endpoint; consistent on both generations by identity.
+

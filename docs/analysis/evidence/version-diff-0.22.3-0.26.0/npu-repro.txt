@@ -1,0 +1,65 @@
+# npu-repro.txt -- round-2 independent reproduction of the builder lane's real-runtime cross-version
+# delta, and its classification. Companion to docs/analysis/evidence/xrt-vendor/IMPACT-MATRICES.md.
+
+## Claim under test (builder lane)
+
+IMPACT-MATRICES.md "Real-runtime cross-version comparison": two stderr-only differences between the
+0.22.3-real and 0.26.0-real suites on cases serve-nonexistent / listen-nonexistent:
+
+  0.22.3 real stderr: halogen-npu:  No such device with index '0'
+  0.26.0 real stderr: halogen-npu: cannot open /nonexistent/devices.hnpm   (both rc 1)
+
+The relay asks that this be cross-checked, given `libexec/halogen-npu.real` is claimed
+BYTE-IDENTICAL across generations (sha256 3d0b6f3be790b64e67b9a66d0cc1103cda2ce2cfeb0977a68002c2a04991c5ee).
+
+## Independent verification steps (this round)
+
+1. Hash re-verification: `libexec/halogen-npu.real` sha256 identical in BOTH xrt-vendored packages
+   (3d0b6f3b… == 3d0b6f3b…). The ORIGINAL 0.22.3 package has NO libexec/halogen-npu.real at all —
+   the wrapper+.real split is an xrt-vendored-build innovation (DECISION.md). CONFIRMED byte-identical.
+2. Instrumentation audit of the builder's own manifest (.tmp/xrt-vendor/matrix-parity/manifest.json):
+     0.22.3-stub  binary = bin/halogen-npu          (WRAPPER)
+     0.22.3-real  binary = bin/halogen-npu          (WRAPPER)
+     0.26.0-stub  binary = libexec/halogen-npu.real (RAW)
+     0.26.0-real  binary = libexec/halogen-npu.real (RAW)
+   --> the "cross-version" comparison pairs a WRAPPER run against a RAW run: NOT like-for-like.
+3. Wrapper semantics: both bin/halogen-npu scripts FORCE-prepend their own package's
+   opt/xilinx/xrt/lib to LD_LIBRARY_PATH before exec'ing .real (diff between generations is
+   store-path-only). A caller-supplied LD_LIBRARY_PATH therefore cannot downgrade the wrapper's
+   resolution; the raw binary has no such forcing (its RUNPATH carries only the gcc lib output).
+4. Controlled reproduction matrix (16 cells; env -i, 15 s guard, both generations × {wrapper, raw}
+   × {real xrt libs, committed inert stub} × {serve /nonexistent /nonexistent, listen}):
+     real libs + wrapper, both versions ......... "No such device with index '0'"   rc 1
+     real libs + raw,     both versions ......... "No such device with index '0'"   rc 1
+     stub libs + wrapper, both versions ......... "No such device with index '0'"   rc 1  (wrapper overrides stub!)
+     stub libs + raw,     both versions ......... "cannot open /nonexistent/devices.hnpm"  rc 1
+   listen-no-args usage line: identical across ALL 16 cells.
+5. Dynamic-dependency note: .real NEEDED = libxrt_coreutil.so.2, libstdc++, libm, libgcc_s, libc —
+   the stub supplies the xrt soname, which is why stub+raw reaches the app-level error path.
+
+## Classification
+
+The reported cross-version stderr delta is a MEASUREMENT ARTIFACT of asymmetric instrumentation
+(wrapper vs raw) interacting with library-set resolution order — NOT a behavioural change in the
+shared NPU binary (provably byte-identical) and not reproducible under symmetric conditions.
+Under the SHIPPED public contract (bin/halogen-npu wrapper — the only entry point consumers and
+cc-halogen-npu exercise), BOTH generations emit "No such device with index '0'", rc 1, on this
+device-less host: the observable cross-version delta is NIL.
+
+## Phase-9 re-grounding recommendation
+
+- Ground npu spec/matrix cases on the WRAPPER-visible contract (status/stderr/rc triples), which
+  this round shows to be generation-invariant on the exercised CLI paths (agreeing with the
+  builder's own stub-to-real zero-difference result WITHIN each generation).
+- Treat "cannot open …/devices.hnpm" as an INTERNAL diagnostic reachable only via raw-binary +
+  stub-library combinations; do not encode it as an expected public-contract string.
+- If deeper NPU engine contracts are ever wanted (device-present behaviour), that requires
+  hardware or faithful XRT emulation — outside this host's envelope; mark deferred.
+
+## Builder-lane disposition (reported, not fixed — per mission constraint)
+
+No package defect found: the two packages themselves are internally consistent and their documented
+claims (byte-identical .real, identical XRT trio, wrapper loader paths) all verified true this
+round. The defect is in the COMPARISON HARNESS choice inside IMPACT-MATRICES.md's cross-version
+table (mixed wrapper/raw instrumentation). Recommend the lane annotate that table or re-run it
+symmetrically; this evidence file stands as the corrected reference.

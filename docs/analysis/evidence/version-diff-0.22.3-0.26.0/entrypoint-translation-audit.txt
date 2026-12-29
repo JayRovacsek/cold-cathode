@@ -1,0 +1,53 @@
+# entrypoint-translation-audit.txt -- round-2: is the packaged entrypoint faithful to the tag?
+
+Question motivated by the round-1 SR-1 discovery (the HISTORIC shipped 0.22.3 image entrypoint
+carried content absent from tag v0.22.3). Round 2 tests the BUILDER's 0.26.0 translation with the
+same discipline.
+
+## Method
+
+Compare `.gcroot/halogen-flash-server-0.26.0-xrt-vendored/libexec/halogen-entrypoint.sh` against
+the round-1 tag snapshot `entrypoint-v0.26.0.sh` (verbatim copy of deploy/entrypoint.sh @
+7eb2e888, md5 9e4ad66e71c35476e573bc74be7a8583). Unified diff archived as
+`entrypoint-pkg-vs-tag.diff` in scratch history; reproduced here by inspection of every changed line.
+
+## Result: FAITHFUL — translation is purely mechanical
+
+- 33 diff hunks; 41 removed lines, all of them image-side paths (`/usr/local/bin/…`,
+  `/opt/halogen/…`, `/halogen/tools/…`, bare `python3`, `#!/bin/bash`).
+- Every corresponding added line differs ONLY by: store-root prefixing of engine/tools/python/
+  front-door paths, the nix bash shebang, or the `_hg_python`/`_hg_tools` default expansions.
+- ZERO semantic hunks: no added/removed functions, no altered control flow, no injected env
+  exports inside the entrypoint itself. spot-verified families: engine_for_checkpoint, ctx_info,
+  kv_rates/arena_fits_q4, gguf_flash_only, need_tokenizer+loom branches, engine_bin/engine_argv,
+  ngram_prewarm, all mode dispatch tails (convert/inspect/verify/ppl/niah/head/profile/
+  front-door/halogen).
+- CONCLUSION: the builder translates rather than extends. Round-1's anchoring-rule worry
+  (packager semantics drifting from tag content) does NOT recur in the 0.26.0 package build.
+  The round-1 rule stands and is now EMPIRICALLY VALIDATED for this generation:
+  "certify launcher logic against tag-tree content; package builds are faithful translations."
+
+## Where the builder DOES intervene (wrapper layer, outside the entrypoint)
+
+Recorded for completeness (bin/halogen-flash-server wrapper diffs, generation-over-generation):
+
+1. `export HALOGEN_KV_SLOTS="${HALOGEN_KV_SLOTS:-4}"` REMOVED from the 0.22.3 wrapper; absent in
+   the 0.26.0 wrapper. Effect: the geometry-aware entrypoint default (O73: qwen4a3→8, else 4) now
+   governs unless the operator sets the var. Consistent with the tag's own design; the old wrapper
+   line would have FROZEN slots at 4 and defeated O73 -- its removal is a correctness fix, not a
+   deviation. (Matrix note: any test that previously relied on the wrapper's :-4 default must be
+   re-grounded.)
+2. `export HALOGEN_R4_HSACO=…/share/halogen/r4_qwen4.hsaco` ADDED (image location
+   /usr/local/share/halogen unavailable in nix layout; DECISION.md documents the choice).
+   New launcher-visible env -- folded into objectives as O87-adjacent packaging fact.
+3. `HALOGEN_IMAGE_ENGINES` default widened `flash_next qwen4a3` -> `flash_next dense27 qwen4a3`,
+   matching the 0.26.0 package now SHIPPING the dense27 pair (closes round-1 O41 uncertainty).
+4. Store-path rewrites of HALOGEN_MATMUL_TUNING_FILE / HALOGEN_DRAFT_VOCAB_FILE defaults
+   (expected packaging churn; both target files verified IDENTICAL across generations --
+   package-tree-compare.txt).
+5. Oddity observed, flagged not acted upon: the entrypoint's `front-door)` mode does
+   `exec cat "${_hg_front_door:-…/bin/halogen}"` while the packaged `opt/halogen/bin/halogen` is a
+   STATIC ELF (file(1): statically linked, BuildID bc6cec34…, stripped). Cat-ing an ELF is not a
+   sensible front-door print; the image-era artefact at that path was presumably a script. The
+   `halogen)` mode (exec the binary directly) is coherent. Front doors are consume-as-data per
+   O62/O78 doctrine, so no port action; noted for the builder-lane adversarial review.

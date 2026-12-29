@@ -1,0 +1,213 @@
+--- /nix/store/36y1vwsqv1vsys4svx0dmc2y4ka3mnlp-halogen-flash-server-0.22.3/share/halogen/tools/tool_parse.py	1970-01-01 10:00:01.000000000 +1000
++++ /nix/store/y68wxk0358ivvxn34mi71g52jdl70bi7-halogen-flash-server-0.26.0/share/halogen/tools/tool_parse.py	1970-01-01 10:00:01.000000000 +1000
+@@ -59,6 +59,7 @@
+     return None
+ 
+ NULLABLE_STRING = "string?"
++STRING_OR = "string|"
+ 
+ def resolve_type(schema):
+     if not isinstance(schema, dict):
+@@ -100,6 +101,9 @@
+     if len(kinds) == 1:
+         t = next(iter(kinds))
+     elif "string" in kinds:
++        boxes = sorted(kinds & {"array", "object"})
++        if boxes:
++            return STRING_OR + ",".join(boxes) + ("?" if nullable else "")
+         t = "string"
+     elif kinds <= {"integer", "number"}:
+         t = "number"
+@@ -107,11 +111,35 @@
+         return None
+     return NULLABLE_STRING if t == "string" and nullable else t
+ 
++def _no_constant(name):
++    raise ValueError(name)
++
++def _finite(text):
++    f = float(text)
++    if not math.isfinite(f):
++        raise ValueError(text)
++    return f
++
+ def coerce(raw, jtype):
+     if jtype == "string":
+         return raw
+     if jtype == NULLABLE_STRING:
+         return None if raw.strip() == "null" else raw
++    if isinstance(jtype, str) and jtype.startswith(STRING_OR):
++        boxes = jtype[len(STRING_OR):]
++        nullable = boxes.endswith("?")
++        v = raw.strip()
++        if nullable and v == "null":
++            return None
++        want = {"[": ("array", list), "{": ("object", dict)}.get(v[:1])
++        if want and want[0] in boxes.rstrip("?").split(","):
++            try:
++                p = json.loads(v, parse_constant=_no_constant, parse_float=_finite)
++            except Exception:
++                return raw
++            if isinstance(p, want[1]):
++                return p
++        return raw
+     v = raw.strip()
+     if jtype is None:
+         try:
+@@ -144,6 +172,14 @@
+     except Exception:
+         return raw
+ 
++def _streams_as_text(jtype, sofar):
++    if jtype == "string":
++        return True
++    if isinstance(jtype, str) and jtype.startswith(STRING_OR) and not jtype.endswith("?"):
++        first = sofar.lstrip()[:1]
++        return first not in ("", "[", "{")
++    return False
++
+ def _blank_before(s, j, lo=0):
+     while j > lo and s[j - 1].isspace():
+         j -= 1
+@@ -448,6 +484,7 @@
+         self.make_id = make_id
+         self.sent = ""
+         self.calls = []
++        self._fast = None
+ 
+     @staticmethod
+     def _esc(s):
+@@ -479,6 +516,55 @@
+         return out
+ 
+     def push(self, full, final=False):
++        if not final and self._fast is not None:
++            kind = self._fast[0]
++            if kind == "str":
++                _, call_i, val_start, safe_end, prev_len, tail_sig = self._fast
++                scan_lo = min(safe_end, max(val_start, prev_len - 20))
++                if (len(full) >= prev_len
++                        and full.startswith(tail_sig, prev_len - len(tail_sig))
++                        and "<" not in full[scan_lo:]):
++                    end = len(full)
++                    while end > safe_end and full[end - 1].isspace():
++                        end -= 1
++                    events = []
++                    if end > safe_end:
++                        events.append({"index": call_i,
++                                       "function": {"arguments": self._esc(full[safe_end:end])}})
++                        self.calls[call_i]["v"] += end - safe_end
++                        safe_end = end
++                    nlen = len(full)
++                    ntail = full[max(val_start, nlen - 32):nlen]
++                    self._fast = ("str", call_i, val_start, safe_end, nlen, ntail)
++                    return "", events
++            elif kind == "prose":
++                _, lead, sent_end, prev_len, tail_sig = self._fast
++                scan_lo = min(sent_end, max(0, prev_len - 20))
++                if (len(full) >= prev_len
++                        and full.startswith(tail_sig, prev_len - len(tail_sig))
++                        and "<" not in full[scan_lo:]):
++                    nlen = len(full)
++                    if lead < 0:
++                        i = prev_len
++                        while i < nlen and full[i].isspace():
++                            i += 1
++                        if i < nlen:
++                            lead = i
++                            sent_end = i
++                    delta = ""
++                    if lead >= 0:
++                        end = nlen
++                        while end > sent_end and full[end - 1].isspace():
++                            end -= 1
++                        if end > sent_end:
++                            delta = full[sent_end:end]
++                            self.sent += delta
++                            sent_end = end
++                    ntail = full[max(0, nlen - 32):nlen]
++                    self._fast = ("prose", lead, sent_end, nlen, ntail)
++                    return delta, []
++            self._fast = None
++
+         blocks, hold = _find_blocks(full, final)
+         out = self._outside(full, blocks, hold).strip()
+         if out.startswith(self.sent):
+@@ -492,6 +578,7 @@
+ 
+         events = []
+         calls = [x for x in blocks if x[4] is not None]
++        fast_str = None
+         for i, (_, b, to, _, complete) in enumerate(calls):
+             if not complete and full.find("<parameter=", b, to) < 0:
+                 continue
+@@ -527,7 +614,7 @@
+                          + json.dumps(coerce(raw, fn_types.get(k)),
+                                       ensure_ascii=False))
+                 st["n"] += 1
+-            if pending is not None and fn_types.get(pending[0]) == "string":
++            if pending is not None and _streams_as_text(fn_types.get(pending[0]), pending[1]):
+                 k, sofar = pending
+                 if st["open"] is None:
+                     emit(("{" if st["n"] == 0 else ", ")
+@@ -537,16 +624,41 @@
+                 if len(safe) > st["v"]:
+                     emit(self._esc(safe[st["v"]:]))
+                     st["v"] = len(safe)
++                if (not final and not complete and i == len(calls) - 1
++                        and st["v"] > 0 and to == len(full) and PARAM_END not in sofar
++                        and _example_calls(sofar, 0)[1] is None):
++                    val_start = len(full) - len(sofar)
++                    safe_end = val_start + st["v"]
++                    if "<" not in full[safe_end:]:
++                        nlen = len(full)
++                        fast_str = ("str", i, val_start, safe_end, nlen,
++                                    full[max(val_start, nlen - 32):nlen])
+             if complete:
+                 events.append({"index": i,
+                                "function": {"arguments":
+                                             "{}" if st["n"] == 0 else "}"}})
+                 st["closed"] = True
++        if not final:
++            if fast_str is not None:
++                self._fast = fast_str
++            elif not blocks and hold is None and not self.calls and not self.json_only:
++                nlen = len(full)
++                if not self.sent:
++                    lead, sent_end = -1, nlen
++                else:
++                    lead = 0
++                    while lead < nlen and full[lead].isspace():
++                        lead += 1
++                    sent_end = lead + len(self.sent)
++                if "<" not in full[sent_end:]:
++                    self._fast = ("prose", lead, sent_end, nlen, full[max(0, nlen - 32):nlen])
+         return delta, events
+ 
+     def any_calls(self):
+         return any(c and c["closed"] for c in self.calls)
+ 
++SYSTEM_TURN_KEY = "_halogen_system_turn"
++
+ def normalize_messages(messages):
+     msgs = []
+     for m in messages:
+@@ -618,7 +730,8 @@
+ 
+     out, late = msgs[:lead], []
+     for m in msgs[lead:]:
+-        if m.get("role") == "system":
++        own = m.get("role") == "system" and m.get(SYSTEM_TURN_KEY) is True
++        if m.get("role") == "system" and not own:
+             t = system_text(m.get("content"))
+             if t:
+                 late.append(t)
+@@ -626,6 +739,8 @@
+         if late and m.get("role") != "tool":
+             place("\n\n".join(late))
+             late = []
++        if own:
++            m = {k: v for k, v in m.items() if k != SYSTEM_TURN_KEY}
+         out.append(m)
+     if late:
+         place("\n\n".join(late))

@@ -1,0 +1,35 @@
+# data-assets-round2.txt -- asset identities established from the built 0.26.0 package.
+
+## opt/halogen/loom-build.txt (verbatim; upstream identity anchor for the loom engine):
+  fork d872625f81 patch d09a912c228497e4
+  Ubuntu clang version 20.1.2 (0ubuntu1~24.04.3)
+  cmake version 3.28.3
+  066be276c02a0ff51fb91687d271ffda16d074aa5197078439b8a8cc4ee31322  /out/flash_serve-loom
+  29e4b8ef131211f6329e118bfff624fa086f1b16c56fc99e410b478576b7f2b1  /out/halogen_genllm_sampler.loom.in
+
+## Hash-relations observed:
+  bin/flash_serve-loom packaged sha256: 6825ceec894e6d64cd1f43fc2e36fc419c4bda88005daa3cc66fe679193f7614
+  loom-build.txt records /out/flash_serve-loom: 066be276c02a0ff51fb91687d271ffda16d074aa5197078439b8a8cc4ee31322
+  --> MISMATCH EXPLAINED: the package autoPatchelf-rewrites the ELF interpreter/RPATH (file(1) shows
+      interpreter /nix/store/...-glibc-2.44-57/lib/ld-linux-x86-64.so.2; BUILD-ID af681199... present),
+      so the packaged bytes CANNOT equal the pristine image build hash. DECISION.md documents the single
+      explicit patchelf invocation covering 'the named engine, tool, front-door and NPU executables'.
+      Canonical identity for the UNPATCHED artefact remains the recorded 066be276... hash.
+
+## XRT manifest re-verification (independent, this round):
+  cd $out/opt/xilinx/xrt/lib && sha256sum -c $out/opt/halogen/npu/xrt.sha256  -->  all three: OK
+  xrt.version: 2.27.0
+
+## Key asset hashes (abbrev; full census in bins-info.txt):
+  opt/halogen/kit/verify_tasks.json            095b18e90d8de479  290357 bytes
+  opt/halogen/quant/stock-map.json             acfa95cb5874d176  422199 bytes
+  opt/halogen/quant/qwen4a3-stock-map.json     d1a5d34176e36ff8  384242 bytes
+  opt/halogen/dense27-tune.plan                4364b435638fd945  49028 bytes
+  opt/halogen/qwen4a3-tune.plan                b15b83ca1cab3255  58676 bytes
+  opt/halogen/flash-tune.plan                  43d5bf0de2dae75f  164948 bytes
+  opt/halogen/draft-vocab.lists                cc322dc326c0ac39  795612 bytes
+  share/halogen/r4_qwen4.hsaco                 8025ae913115f098  1096640 bytes
+
+## r4_qwen4.hsaco: ELF shared object, AMD GPU architecture version 1, 114 symbols (not stripped);
+   exported to the runtime via HALOGEN_R4_HSACO from the bin/halogen-flash-server wrapper prelude
+   (DECISION.md: replaces the image's unavailable /usr/local/share/halogen location).

@@ -1,0 +1,17 @@
+# py-diffstat.txt -- round-2 (package share/halogen/tools trees, xrt-vendored pairs).
+# md5-12 abbreviations; full bodies reproducible with: diff -u <old>/<mod> <new>/<mod>.
+serve_api.py         CHANGED   lines 8714 -> 11036  md5 9524a7146239 / 51e9588ea1c0
+npu_api.py           CHANGED   lines 4687 -> 4702  md5 56d38da5eedc / 95ac9df5229b
+tool_parse.py        CHANGED   lines 673 -> 788  md5 36b2478cbd1e / 40876da74281
+loom_native.py       NEW       lines (absent) -> 1870  md5 (absent) / 5d419d40bb1c
+agent_guard.py       IDENTICAL lines 512 -> 512  md5 e2981e632bc4 / e2981e632bc4
+bench-serving.py     IDENTICAL lines 202 -> 202  md5 a1239328ec5c / a1239328ec5c
+eval-prompts.json    IDENTICAL lines 13 -> 13  md5 bab74363251b / bab74363251b
+guard_bridge.py      IDENTICAL lines 34 -> 34  md5 723b7b7fb0f0 / 723b7b7fb0f0
+halogen-bench.py     IDENTICAL lines 173 -> 173  md5 819b7bd4c6b2 / 819b7bd4c6b2
+halogen_tools.py     IDENTICAL lines 251 -> 251  md5 6529d8ed63a6 / 6529d8ed63a6
+ht_hgn_ref.py        IDENTICAL lines 71 -> 71  md5 fd809411f55d / fd809411f55d
+lora_to_hgn.py       IDENTICAL lines 471 -> 471  md5 7a0eedf2130d / 7a0eedf2130d
+npu_guard_stream.py  IDENTICAL lines 467 -> 467  md5 840a23b14043 / 840a23b14043
+npu_sets.py          IDENTICAL lines 747 -> 747  md5 4b9ae7c64fa0 / 4b9ae7c64fa0
+request_records.py   IDENTICAL lines 905 -> 905  md5 6d55057bcdc4 / 6d55057bcdc4

@@ -1,0 +1,7 @@
+# cmd: /nix/store/y68wxk0358ivvxn34mi71g52jdl70bi7-halogen-flash-server-0.26.0/opt/halogen/bin/halogen version
+# rc: 0   (guarded: env -i, 12 s timeout, scratch HOME; no retries on failure)
+----- stdout -----
+halogen 0.26.0
+  image: ghcr.io/peonist-ai/halogen-flash-server:0.26.0 (the server and the toolkit)
+  not pinned: the image of this version by tag (a front door printed from an image)
+----- stderr -----

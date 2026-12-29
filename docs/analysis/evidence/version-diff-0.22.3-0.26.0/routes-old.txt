@@ -1,0 +1,30 @@
+/classify
+/v1/audio/speech
+/v1/audio/transcriptions
+/v1/completions
+/v1/embeddings
+/v1/images/edits
+/v1/images/generations
+/v1/images/variations
+/v1/messages
+/v1/messages/count_tokens
+/v1/moderations
+/v1/rerank
+/v1/responses
+/v1/systemone
+delete /halogen/handles/{name}
+get /cache
+get /halogen/handles
+get /health
+get /metrics
+get /props
+get /slots
+get /v1/models
+post /apply-template
+post /detokenize
+post /tokenize
+post /v1/chat/completions
+post /v1/completions
+post /v1/messages
+post /v1/messages/count_tokens
+post /v1/responses

@@ -1,0 +1,29 @@
+# cmd: /nix/store/36y1vwsqv1vsys4svx0dmc2y4ka3mnlp-halogen-flash-server-0.22.3/bin/halogen-tools-qwen4a3 --help
+# rc: 0   (guarded: env -i, 12 s timeout, scratch HOME; no retries on failure)
+----- stdout -----
+----- stderr -----
+halogen-tools: the checkpoint tools
+  inspect FILE.hgn [--json] [--no-hash] [--threads N]
+  verify  FILE.hgn [--base BASE.hgn] [--card CARD.json] [--kind head|checkpoint|adapter] [--json]
+          [--file-hash] [--hash-base] [--threads N]
+  ppl     FILE --ids IDS.bin [--chunk 1024|8] [--out NLL.bin] [--vs OTHER [--vs-out NLL.bin]] [--pin-trunk 0|1]
+          [--ref-out REF.bin [--topk 128]]   write the distribution at every position (top-K, tail, argmax)
+          [--ref REF.bin [--per-pos P.bin]]  score against it: KL(ref || this), top-1 agreement, delta p(target)
+          [--rows-out ROWS.bin --rows LO-HI] the full fp32 logits of positions [LO, HI)
+          [--worst N]                         with --ref: the N positions the two files disagree on most, as ids
+          [--json]                            one object on stdout (the prose goes to stderr)
+          [--seq N]                           a longer corpus is scored as consecutive sequences of this length
+                                              (default: the model's native context)
+  niah    FILE --manifest CASES.tsv [--out DIR] [--max-tok N] [--pin-trunk 0|1]
+  paired  A.bin B.bin [--label-a X] [--label-b Y] [--json]
+  head-dump   FILE --rows ROWS.hkr --out DIR [--max-tok N]      a draft head's training data
+  head-rounds FILE --prompts P.hkp --out LOG [--gen N] [--depth D] [--head H.hgn]  a draft head's calibration rounds
+  head-file   FILE [--with-table] [--base CK]   exit 0 when every entry is a draft-head tensor (and the five calibration tables are there;
+                                    and the engine takes every entry over the checkpoint CK)
+  route-count FILE --rows ROWS.hkr --buckets B.hpb --out OUT.hpc [--max-tok N]   routing counts (halogen profile)
+  gguf-type   FILE                     a GGUF's general.file_type (the entrypoint's memory estimate)
+  calibrate FILE --corpus C.st[,C.st] --hessians OUT.st [--moe-dump DIR [--moe-layers all|LIST]] [--docs N]
+            [--max-tok N]   the trunk Hessians and the experts' dump from the engine's own forward
+  draft-vocab OUT.lists ROWS.jsonl... [--vocab-id N]   the draft head's per-stream lists from a model's own replies
+  head-calibrate HEAD --rounds G.log [--rounds-sampled S.log] --out OUT   the head's cost-rule table from its rounds
+  head-extract CHECKPOINT --out HEAD.hgn   the draft head inside a checkpoint, as a head file

@@ -1,0 +1,18 @@
+# cmd: /nix/store/y68wxk0358ivvxn34mi71g52jdl70bi7-halogen-flash-server-0.26.0/opt/halogen/bin/halogen-encode --help
+# rc: 2   (guarded: env -i, 12 s timeout, scratch HOME; no retries on failure)
+----- stdout -----
+----- stderr -----
+halogen-encode 0.1
+usage: halogen-encode VERB ...
+  plan     --base BASE.hgn --snapshot DIR --changed LIST [--json] [--codebook mul1|pk16]
+  encode   --base BASE.hgn --snapshot DIR --hessians H.st[,H.st] --changed LIST --work DIR
+           [--threads N] [--only REGEX] [--keep-stages] [--codebook mul1|pk16]
+           [--moe-dumps D1,D2 [--expert-codebook mul1|pk16]]   routed experts
+  write    --base BASE.hgn --work DIR --changed LIST --out OUT.hgn [--full] [--source TEXT]
+  bootstrap --snapshot DIR --out OUT.hgn [--table TABLE.hgn] [--model-id ID] [--recipe bootstrap|w4b|ht4|ht43] [--gates 4|8] [--threads N]
+           (ht4 / ht43: a SKELETON for a new model's first encode --base; its HT entries are zero until write fills them)
+  classes  --snapshot DIR --ref REF.hgn [--table TABLE.hgn] [--recipe ht43|w4b|bootstrap] [--only REGEX] [--threads N] [--no-payloads]
+  compare  A.hgn B.hgn [--quiet]
+  identity FILE.hgn
+  selftest [--k 4] [--tiles 64] [--codebook mul1|pk16]
+LIST: one BF16 source tensor name a line (the tensors that differ from the stock model).

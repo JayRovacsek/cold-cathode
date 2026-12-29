@@ -14,6 +14,13 @@ diffs) are **PENDING-ROUND-2** with reserved filenames (`ROUND2-SLOTS.md`); obje
 decompiler depth are marked `deferred-to-rea` now that Ghidra provisioning is under way with the
 REA MCP. Environment constraints honoured: no GPU, no checkpoints, shipped ELFs unrunnable here
 (rc 127 wall), tag-tree reading is the sanctioned round-1 method.
+**Round-2 status:** binary-triangulation amendments landed 2026-12-29 against the two xrt-vendored
+package references; they are marked `R2:` inline and the new objectives they reveal continue at
+**O87** in §8. Round-2 evidence anchors (all in the evidence directory): `bins-info.txt`,
+`package-tree-compare.txt`, `entrypoint-translation-audit.txt`, `loom-integration-notes.txt`,
+`npu-repro.txt`, `data-assets-round2.txt`, `py-diffstat.txt`, `routes-*.txt`, `defs-*.txt`,
+`help-*.txt`, `cli-tokens-*.txt`, `newenvs-*.txt`, `envs-added.txt`, `ROUND2-SLOTS.md`,
+`PROVENANCE.md` round-2 addendum.
 
 Scope corrections (verified against the tags — NOT new in this window; do not re-implement):
 
@@ -48,7 +55,9 @@ Scope corrections (verified against the tags — NOT new in this window; do not 
 - **SR-5 — No route-level change is provable FROM THE TAGS at all**: neither tree ships
   `serve_api.py`. Six window routes (audio/images/3D family) plus `/slots`,`/metrics`,`/health`
   field changes are established from CHANGELOG+docs (`fe-source-status.txt`) and stay
-  PENDING-ROUND-2 byte confirmation. The previous round's discipline applies doubly: the flashy
+  PENDING-ROUND-2 byte confirmation. **(R2: CLOSED — the built packages settle it: exactly seven
+  route literals added, zero removed; see `routes-old.txt`/`routes-new.txt` and O80.)** The
+  previous round's discipline applies doubly: the flashy
   FE surface must not be assumed from marketing prose.
 - **SR-6 — `HALOGEN_DRAFTER`/`HALOGEN_DF2_FILE` are launcher-ONLY controls** (never appear as
   opaque pass-through engine knobs in flags docs), unlike their 0.20-era namesakes' internals;
@@ -98,6 +107,11 @@ upstream-by-design rather than treated as regression.
       appendix bodies. Verify: unit (predicate/argv builders incl. env-matrix combinations);
       matrix case set "folder-with-model.json"; binary existence `flash_serve-loom` →
       PENDING-ROUND-2 (`bins-info.txt`).
+      **R2: SHARPENED.** Binary confirmed present and shape-documented (see O78); the engine's
+      usage line matches `engine_argv()` token-for-token; its 17-identifier env catalogue and the
+      FE-side card-parsing architecture (dual projection with the launcher's inline python) are
+      mapped in `loom-integration-notes.txt` §§1-2 — the interop surface KEY-UNKNOWN #2 worried
+      about is now fully enumerated at source level.
 - [ ] **O69 — ht5 checkpoint arm in `default_checkpoint` + membership UX.** Priority-inserted
       AFTER the ht4-file arm, BEFORE the generic `*qwen4*|*Qwen4*` DOWNLOAD-pattern arm:
       `[ -f qwen4-35b-a3b-ht5.hgn ]` or `HALOGEN_DOWNLOAD~=*qwen4*ht5*` selects it; BOTH checkpoints
@@ -177,6 +191,12 @@ upstream-by-design rather than treated as regression.
       `HALOGEN_CORS_ALLOW_HEADERS`, `HALOGEN_NGRAM_PREWARM` (diff L599-613 region; SR-2). These five
       are `-u`-stripped before engine exec alongside the existing set. Verify: unit asserting the unset
       set equals the union list byte-for-byte; PENDING-ROUND-2 collision scan against engine `newenvs-*`.
+      **R2: CATALOGUES FILED.** `envs-added.txt` + `newenvs-*.txt` quantify engine-side growth
+      (base flash_serve +4, qwen4a3 +97, tools-qwen4a3 +89 — numeric internals per SR-6; loom only
+      17). Cross-check note: `HALOGEN_SCHEMA_LENIENT`/`HALOGEN_SCHEMA_INT_BOUNDS` appear in BOTH
+      the FE flag docs and the loom engine env set — they are deliberately NOT in FE_ONLY_FLAGS
+      (they must reach the engine), consistent with the unset-list design; no collisions spotted in
+      the examined scope. Full enumeration remains a bump-phase formality.
       (Adjacent launcher behaviour riding the same window: Loom tokenizer substitution in
       `need_tokenizer` — self-tokenising kinds image/recognition/speech/mesh redirect
       `HALOGEN_TOKENIZER` to the package dir with notices C L1535/L1542; fold into O68 tests.)
@@ -192,6 +212,17 @@ upstream-by-design rather than treated as regression.
       `bins-info.txt` presence/size/shape in BOTH built packages; decide vendor-vs-map naming with the
       O62 ruling pattern. deferred-to-rea ONLY IF we ever need internal contracts beyond CLI (not
       anticipated — R4 data stance).
+      **R2: RESOLVED — binary present.** `bin/flash_serve-loom` ships in the 0.26.0 package
+      (33,779,097 bytes; sha256 6825ceec…; UNSTRIPPED with 51,713 symbols and BUILD-ID af681199…
+      — unique among engine ELFs; RUNPATH carries only the gcc lib output). Absent from the 0.22.3
+      package. Identity anchors: `opt/halogen/loom-build.txt` records the pristine build
+      (fork d872625f81, patch d09a912c228497e4, clang 20.1.2) and hash 066be276…; the packaged
+      bytes differ solely by autoPatchelf rewriting (INTERP -> nix glibc). Guarded usage capture
+      matches `engine_argv()` token-for-token (`--package DIR/model.json [--preset NAME] [--host
+      H] [--port P] [--max-sessions N] --device=URI [Loom device flags]`, rc 2). Env surface is
+      just 17 HALOGEN_* identifiers (vs 483/591 native) — catalogued in `newenvs-flash_serve-loom.txt`. Vendor-vs-map naming decision carries
+      to the bump phase under the O62 pattern. Evidence: `bins-info.txt`,
+      `data-assets-round2.txt`, `help-flash_serve-loom-new.txt`.
 - [ ] **O79 — Window kernel-wave acknowledgement (exclusion record).** 0.23.x-0.24.x perf waves
       (wide-draft caps 64, coupled Gumbel sampling, radix index pruning, dflash2 sweeps, mixed-pad
       tuning) live exclusively inside engine binaries + the numeric env cluster (SR-6/out-of-scope).
@@ -210,6 +241,12 @@ upstream-by-design rather than treated as regression.
       `loom-program-doc-v0.26.0.md` verbatim. Handler internals: R4 bump-delivered. Verify: matrix
       contract cases planned at route-shape level now; byte-proof PENDING-ROUND-2 (`py-diff-*`,
       `routes-new.txt` slots).
+      **R2: RESOLVED at byte level.** Union catalogues across the built packages' modules: 30 → 37
+      route literals; EXACTLY the seven window routes added (`/v1/audio/speech`,
+      `/v1/audio/transcriptions`, `/v1/images/generations`, `/v1/images/edits`,
+      `/v1/3d/generations`, `/v1/audio/voices`, `/v1/audio/voices/remove`), ZERO removals.
+      SR-5's "not provable from tags" caveat is retired for the package references.
+      Evidence: `routes-old.txt` / `routes-new.txt`.
 - [ ] **O81 — Observability & readiness semantic shifts.** `/health`: busy-any-in-flight inversion
       (0.23.0); `queued`/`longest_wait_s`; Loom flavour fields (`kv_cache="loom"`, program pool,
       `version.match=false`, `server_defaults`). `/slots`: per-slot enrichment (`is_processing`,
@@ -219,6 +256,11 @@ upstream-by-design rather than treated as regression.
       connection loss (#351, 0.26.0). `llamacpp:*_seconds` semantics documented-moved in codex.md
       (bundled in minor patch). Verify: contract-test updates keyed to these; PENDING-ROUND-2 json-schema
       spot checks against built serve_api.
+      **R2: PARTIAL.** Built serve_api consulted directly: `loom_health()` mutates the /health body
+      (not_implemented list, supported-pruning, `thinking_answer_room="not enforced by the Loom
+      engine"`, sampling.implemented ∩ {temperature,top_p,top_k,seed}); `gpu_model_refusal()` in
+      npu_api adds the #322 404-class wording (objectived as O88); reply_ids gating objectived as
+      O91. Field-level JSON conformance still wants a live server — matrix phase.
 
 ## 4. NPU surface
 
@@ -229,6 +271,17 @@ upstream-by-design rather than treated as regression.
       unchanged. `models.txt`/model-record surface: expected NIL delta (window changelog silent).
       Verify: matrix wording-equality on the startup line; PENDING-ROUND-2 `models.diff` +
       `halogen-npu` env/size compare (expect near-null; the 0.20.5→0.22.3 record noted ~2 KB shrink).
+      **R2: RESOLVED — nil confirmed and the cross-version claim superseded.**
+      `opt/halogen/npu/models.txt` BYTE-IDENTICAL across generations (sha eb434269…);
+      `libexec/halogen-npu.real` BYTE-IDENTICAL (sha 3d0b6f3b…) — and the builder lane's claimed
+      real-runtime stderr-order delta (serve/listen-nonexistent) is reclassified in `npu-repro.txt`
+      as a MEASUREMENT ARTIFACT of asymmetric instrumentation (their 0.22.3 suite ran the
+      wrapper, 0.26.0 the raw binary; the wrapper force-prepends its own XRT dir). Under the
+      shipped wrapper contract both generations emit "No such device with index '0'", rc 1, on this
+      device-less host: observable cross-version delta NIL. Phase-9 re-grounding guidance recorded
+      there (ground on wrapper-visible triples; do not encode the internal devices.hnpm string as
+      a public contract). The bin/halogen-npu WRAPPER differs generation-to-generation by
+      store-path substitutions only (diff inspected).
 
 ## 5. Tools & in-image front door
 
@@ -240,12 +293,24 @@ upstream-by-design rather than treated as regression.
       Verify: PENDING-ROUND-2 cli-token/help diff on `halogen`/`halogen-kit`; matrix case for the
       --measure routing assertion once references exist. deferred-to-rea not needed (behavior already
       narrated precisely).
+      **R2: PARTIAL + one sharpening.** Front-door catalogues filed (`cli-tokens-halogen.txt` 66
+      flags, `cli-tokens-halogen-kit.txt` 83, `cli-tokens-halogen-encode.txt` 55; guarded help
+      captures incl. `halogen version` → "halogen 0.26.0"). Sharpening: the #311 fix's plumbing is
+      now visible on the tools side — `halogen-tools-qwen4a3` gained the `gguf-arch`/`gguf-geom`
+      usage lines this window (`cli-tokens-added-halogen-tools-qwen4a3.txt`), the exact verbs the
+      O72 launcher gate drives. The --measure ROUTING assertion itself stays device/checkpoint-
+      bound → matrix phase.
 - [ ] **O84 — `verify_tasks.json` provenance + probable regeneration.** THIRD-PARTY-NOTICES now
       credits IFEval / Omni-MATH / BFCL / BigCodeBench-Hard as verbatim-copied sources (dataset
       licences Apache-2.0; `tp-notices.diff`); items carry a `sources` field naming origins. Across the
       window the file plausibly regrew (new Qwen4 cells) — content unverifiable at tag level.
       Verify: PENDING-ROUND-2 hash-compare vendored copy vs built 0.26.0 copy; if regenerated, record
       licence attributions in our notices obligations only if vendored (currently: engine-data R4).
+      **R2: IDENTITY RECORDED; content question parked.** Built-copy hashes+sizes in
+      `data-assets-round2.txt` (verify_tasks.json, both stock-maps, all three tune plans,
+      draft-vocab.lists, r4_qwen4.hsaco). Cold-cathode vendors NONE of these (R4 bump-supplied),
+      so there is no local copy to diff against; regeneration status is moot for the port and stays
+      a notices-obligation note only IF vendoring ever begins.
 
 ## 6. Healthcheck & probe contracts
 
@@ -257,6 +322,9 @@ upstream-by-design rather than treated as regression.
       container-stops rehearsed as restart-policy scenarios in deployment matrices; (v) reconnect-after-
       blip (#351) integration scenario added. Verify: unit on parser tolerance; matrix cases per item;
       PENDING-ROUND-2 byte-diff `healthcheck.diff` expected near-null (shebang/portability class).
+      **R2: NIL PROVEN.** `bin/halogen-healthcheck` is BYTE-IDENTICAL across both built packages
+      (sha 3c6f02a2…; the only unbuilt-molested file in bin/) — there is no diff to write. Items
+      (i)-(v) above remain the operative work list; see `healthcheck-status.txt` round-2 addendum.
 
 ## 7. Data assets (bump-supplied; nothing to vendor by hand)
 
@@ -288,10 +356,85 @@ dispatch = Rust port (cc-launcher).** Status after this window:
    readers diverges observably on malformed cards/host states. DECISION NEEDED from the owner:
    quirk-parity shell-out vs hardened native readers (recommendation: native readers WITH a
    parity-matrix proving equivalence on a corpus of degenerate cards — feasible without REA depth).
+   **R2 UPDATE: the decision surface is now FULLY ENUMERATED** (`loom-integration-notes.txt` §§1-2):
+   the launcher's inline projections have EXACT FE counterparts in `loom_native.py`
+   (`loom_package_service_kinds`, `mode_of`, `is_package_folder`), the two kind-projections agree
+   on well-formed cards (`_LOOM_NO_ROOT_TOK_KINDS` == launcher's self-tokenising set), and one
+   REAL divergence exists between launcher and FE predicates (objectived as O90). No DECOMPILER
+   depth is required to make the interop decision; what remains device-bound (engine-side card
+   validation, e.g. the embedding-package refusal) is orthogonal to the launcher port and stays
+   deferred. Recommendation stands, now with the equivalence-corpus targets named.
 3. ANCHORING RULE (adopted this round): with the shipped-image/tag asymmetry demonstrated (SR-1),
    ALL future rounds certifying launcher logic must build BOTH sides from TAG COMMITS (round-2 plan
    already does); any image-derived comparison is a labelled third side. This retires the
    "intermittently reachable store path" hazard class recorded last round.
+   **R2 UPDATE: rule VALIDATED empirically** — the builder's 0.26.0 entrypoint is a faithful
+   mechanical translation of tag `deploy/entrypoint.sh` (33 hunks, every changed line a path/shebang
+   substitution; zero semantic deltas: `entrypoint-translation-audit.txt`). Caveat adopted with it:
+   same-tag NIX REBUILDS still rewrite patched-ELF bytes, so cross-build HASH equality is not a
+   parity criterion anywhere (see `package-tree-compare.txt` instability table).
+
+## 8. Round-2 amendments and new objectives (binary layer, O87+)
+
+> Sources: the two gcroot-referenced xrt-vendored packages (round-2 addendum of PROVENANCE.md).
+> Sidecar labelling per the builder lane: engine ELFs are image-artefact sidecars, not
+> reproducible source builds; all contract claims below rest on tokens/wordings/rc/hashes-of-
+> unpatched-data, never on cross-build ELF hashes.
+
+Packaging-layer corrections observed (not objectives — builder-lane facts to respect):
+
+- The 0.26.0 wrapper REMOVES the old `HALOGEN_KV_SLOTS:-4` default export (it would have frozen
+  slots and defeated O73's geometry-aware default) and ADDS `HALOGEN_R4_HSACO` (replacing the
+  image's unavailable `/usr/local/share/halogen` location) and widens `HALOGEN_IMAGE_ENGINES` to
+  `flash_next dense27 qwen4a3` — which closes round-1 O41's open question at package level: the
+  dense27 pair DOES ship in the 0.26.0 package (and demonstrably NOT in the original 0.22.3
+  package). `entrypoint-translation-audit.txt` + `package-tree-compare.txt`.
+- Flagged for the builder-lane adversarial review (reported, NOT fixed — outside my lane): the
+  entrypoint's `front-door)` mode `cat`s `opt/halogen/bin/halogen`, which in the nix package is a
+  STATIC ELF; the image-era artefact at that path was evidently a printable script. Cosmetic for
+  the port (front doors are consume-as-data), potentially confusing for operators.
+
+- [ ] **O87 — New IPC/transport surface: engine `--sock`, FE `unix:` channel, `HALOGEN_BIN_WIRE`.**
+      The qwen4a3 engine binary gained `--sock PATH` (new usage variant;
+      `cli-tokens-added-flash_serve-qwen4a3.txt`); serve_api accepts `--engine unix:PATH`
+      (argparse help captured; `asyncio.open_unix_connection` at L2795); a binary generation-wire
+      protocol toggles via `HALOGEN_BIN_WIRE` (default ON) gated per-engine by `bin_gen`
+      capability. The packaged entrypoint never uses `unix:` (grep zero) — operator-reachable only.
+      Verify: cc-flash-serve protocol parity tests should COVER socket transport + bin-wire framing
+      as OPTIONAL surfaces (matrix); decision needed whether cold-cathode's FE re-exposes the
+      channel at all (recommendation: expose, default TCP, parity-test both).
+- [ ] **O88 — Cross-model 404 refusal (`gpu_model_refusal`, #322).** npu_api gains a `GPU_MODELS`
+      registry {(flash_next, dense27, qwen4a3) → (model id, checkpoint name)} and refuses requests
+      naming ANOTHER halogen GPU model with the captured wording ("The model `<name>` is one of
+      halogen's models but is not loaded here (loaded: …); serve it by starting the server with
+      HALOGEN_CHECKPOINT set to its checkpoint (<ckpt>)"), gated by `HALOGEN_MODEL_NAME_CHECK`.
+      Byte-confirmed in the built package (`py-diff-npu_api.txt`, +15 lines — the module's ONLY
+      change). Verify: matrix case per geometry pair; refusal-wording equality test.
+- [ ] **O89 — Loom FE refusal-wording registry.** The `loom_refusal()` template + its six captured
+      instances (strict tools / THINK_PRESENCE_PENALTY / images / keep-fork / multi-key tenants /
+      max_thinking_tokens) and the `LOOM_NOT_IMPLEMENTED` /health surface are new parity targets
+      (`loom-integration-notes.txt` §2, verbatim). Deliver-via-bump (FE internals) BUT the
+      wordings belong in the refusal-parity matrix alongside CATEGORY A/B/C of round 1.
+      Verify: matrix string-equality cases; /health shape assertions on a Loom start.
+- [ ] **O90 — Launcher↔FE Loom predicate divergence (QUIRK-PARITY decision).** Launcher
+      `loom_package()` = (dir ∧ model.json); FE `is_package_folder()` = (model.json ∧
+      ¬tokenizer_config.json ∧ (tokenizer.json ∨ non-text-kind)). A folder with model.json +
+      tokenizer_config.json therefore dispatches to flash_serve-loom at launch yet is NOT a
+      package folder for FE serving/tokenisation. Upstream ships this asymmetry. Decision needed:
+      mirror verbatim (recommended default under R4 quirk-parity) or harmonise and file upstream.
+      Verify: unit test pinning BOTH predicates' truth tables on the four-corner fixture set.
+- [ ] **O91 — Reply-records gating semantics.** `reply_ids_active()` activates HALOGEN_REPLY_IDS
+      recording only when engine `cache_mode >= 2` AND `checkpoint_format != "loom"` — a
+      cross-feature gate invisible at tag level. Verify: matrix case triplet (cache mode × format
+      × REPLY_IDS) against the built FE.
+
+Round-2 deferrals (full reasons in `ROUND2-SLOTS.md`): embedding-package refusal LOCUS
+(device-bound; no FE literal exists); sampler-overlay internals (device-bound; parity surface is
+the captured FE cluster); raw full-string dumps (volume; reproduction commands recorded); ghcr
+image layer walks (superseded by the sanctioned package sidecar); decompiler pass (REA healthy;
+provider startup timeout at 330 s on the 33.8 MB unstripped engine, retry blocked by session
+policy — escalation path open for a hardware-equipped session).
+
 
 ## Verification apparatus summary
 
@@ -299,13 +442,19 @@ dispatch = Rust port (cc-launcher).** Status after this window:
   -----------------------------  ----------------------------------------  ------------------
   O68,O69,O70,O71,O73,O74,        unit tests (fixture trees/stubs,          round 1 spec-complete
   O75,O76,O77, O82(wording),       announce-string equality), matrix        + round-2 byte checks
-  O86(constants)                   contract cases                          slot in alongside
-  O72(stub-level)                                                           PENDING-ROUND-2
-  O78, O80(byte), O81(byte),      strings/env/route/cli scrapes on built   pending sibling
-  O83(CLI), O84(hash),            references (bins-info, newenvs,          nix-wizard relays
-  O85(bytes)                      py-diff-*, healthcheck/wrapper diffs)    store paths
-  — none demanded this window —   decompiler-depth interrogation           deferred-to-rea IF
-                                  (REA/Ghidra, provisioning upcoming)      later rounds require it
+  O86(constants)                   contract cases                          (LANDED -- see below)
+  O72(stub-level)                                                           R2 slots: DONE/PARTIAL
+  O78, O80(byte), O81(byte),      strings/env/route/cli scrapes on built   per ROUND2-SLOTS.md
+  O83(CLI), O84(hash),            references (bins-info, newenvs,          status column; all
+  O85(bytes)                      py-diff-*, healthcheck/wrapper diffs)    reserved filenames filed
+  O87,O88,O89,O90,O91 (new)       same apparatus, round-2 editions          matrix phase remains
+  — decompiler-depth —            REA/Ghidra attempt on flash_serve-loom    DEFERRED (documented):
+                                  (unstripped, 51,713 symbols)              provider startup timeout
+                                                                             at 330 s; retry
+                                                                             policy-blocked; all
+                                                                          round-1 uncertainties
+                                                                          resolved at SOURCE
+                                                                          level regardless
 
 Excluded as out of scope (recorded for completeness): numeric/tuning env cluster (SR-6 list —
 ~30 of 45 new identifiers); Loom sampler-overlay internals & card-format specifics (third-party

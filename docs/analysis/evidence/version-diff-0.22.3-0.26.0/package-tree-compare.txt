@@ -1,0 +1,41 @@
+# package-tree-compare.txt -- round-2 package-level census (xrt-vendored pairs).
+OLD: .gcroot/halogen-flash-server-0.22.3-xrt-vendored (41 files)
+NEW: .gcroot/halogen-flash-server-0.26.0-xrt-vendored (55 files)
+
+## Present only in the 0.26.0 package (14; none removed between generations):
+./bin/flash_serve-dense27
+./bin/flash_serve-loom
+./bin/halogen-tools-dense27
+./opt/halogen/bin/halogen
+./opt/halogen/bin/halogen-encode
+./opt/halogen/bin/halogen-kit
+./opt/halogen/dense27-tune.plan
+./opt/halogen/kit/verify_tasks.json
+./opt/halogen/loom-build.txt
+./opt/halogen/quant/qwen4a3-stock-map.json
+./opt/halogen/quant/stock-map.json
+./opt/halogen/qwen4a3-tune.plan
+./share/halogen/r4_qwen4.hsaco
+./share/halogen/tools/loom_native.py
+
+## Content deltas among the 41 common files: 30 IDENTICAL, 11 CHANGED.
+CHANGED: bin/{flash_serve,flash_serve-qwen4a3,halogen-flash-server,halogen-npu,halogen-tools,halogen-tools-qwen4a3},
+         libexec/halogen-entrypoint.sh, share/halogen/tools/{serve_api,npu_api,tool_parse}.py,
+         share/licenses/halogen-flash-server/THIRD-PARTY-NOTICES.md
+Notable IDENTICALs (contract-critical): bin/halogen-healthcheck, libexec/halogen-npu.real,
+         opt/halogen/npu/{models.txt,xrt.sha256,xrt.version}, opt/halogen/{draft-vocab.lists,flash-tune.plan},
+         the three XRT libs, 10 of 14 python modules, all licence corpora.
+
+## Same-tag rebuild instability (ORIGINAL .gcroot/halogen-flash-server-0.22.3 vs its xrt-vendored rebuild):
+  flash_serve              orig=a8d1627e4bcda2ab rebuilt=ff7de5c2b9dcdca4 DIFF
+  flash_serve-qwen4a3      orig=da76ec366048c6c5 rebuilt=9aa5662869f7c61f DIFF
+  halogen-flash-server     orig=edf4e3222766eab6 rebuilt=67f94590f992820a DIFF
+  halogen-healthcheck      orig=3c6f02a24da89565 rebuilt=3c6f02a24da89565 SAME
+  halogen-npu              orig=98bbef78a8d37b1a rebuilt=154d733a1cd706ec DIFF
+  halogen-tools            orig=7dc2e6016599101b rebuilt=bccd61bc66fbc815 DIFF
+  halogen-tools-qwen4a3    orig=448dbaf836311f01 rebuilt=92680d20b5861916 DIFF
+  (libexec/halogen-npu.real does not exist in the ORIGINAL layout at all -- the wrapper+.real split is
+   an xrt-vendored-build innovation; DECISION.md documents it.)
+
+## Lesson adopted: same-tag nix rebuilds rewrite ELF bytes (loader/RPATH); parity evidence must therefore
+   rest on CONTRACT (tokens/wordings/rc), never on cross-build hashes of patched ELFs.

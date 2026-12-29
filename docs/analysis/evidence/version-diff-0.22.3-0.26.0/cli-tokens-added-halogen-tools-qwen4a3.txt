@@ -1,0 +1,5 @@
+# cli-tokens-added-halogen-tools-qwen4a3.txt -- flags+message deltas vs 0.22.3.
+## flags added: (none -- verb set identical, 79 tokens both sides)
+## messages added:
+usage: gguf-arch FILE   (a GGUF's general.architecture)
+usage: gguf-geom FILE   (the first geometry count of a GGUF that is not Flash-Next's)
