@@ -4,7 +4,7 @@
 
 Produce a small `.hgn` checkpoint that **both** the reference halogen-flash-server
 binary and the cold-cathode port can load and generate from, so both servers can
-run on one host on differing ports (e.g. reference on 8731, port on 11435) without
+run on one host on differing ports (e.g. reference on 8731, port on 21435) without
 the 66 GiB weight set eating the machine. Target resident size: ~1–3 GiB.
 
 ## Constraints (why a foreign architecture fails)
@@ -68,7 +68,7 @@ set), quantisation deferred as an optional follow-up.
 5. **Validation ladder** (each step gates the next):
    a. `cargo test` in the workspace (packer round-trip: pack → `hgn::load` →
       entries match).
-   b. cold-cathode `all` mode on port 11435 with the mini file: prefill +
+   b. cold-cathode `all` mode on port 21435 with the mini file: prefill +
       streamed `T` lines + `D` line observed.
    c. reference binary on port 8731 with the same file: confirm it loads and
       generates. **This is the key unknown** (see risks).

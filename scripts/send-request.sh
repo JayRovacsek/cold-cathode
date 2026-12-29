@@ -8,7 +8,9 @@
 # refused". This script probes [::1], 127.0.0.1 and localhost and uses the
 # first that answers.
 set -euo pipefail
-: "${HALOGEN_API_PORT:=11435}"
+# Default matches run-test.sh/start-server.sh — 11435 hosts an ambient foreign
+# provider on shared dev hosts (see docs/dev-environment.md).
+: "${HALOGEN_API_PORT:=21435}"
 
 HOST=""
 for h in "[::1]" "127.0.0.1" "localhost"; do
