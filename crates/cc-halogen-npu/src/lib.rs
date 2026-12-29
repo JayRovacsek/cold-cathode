@@ -37,10 +37,13 @@ const MAIN_USAGE: &str = "usage: halogen-npu selftest bf16|norm|head|resid ... |
 const PROBE_USAGE: &str = "usage: halogen-npu probe MODEL_DIR | convert MODEL_DIR DEVICES_DIR OUT [--name ID] [--source SRC] [--if-stale] [--form qad] [--vis DIR (a vision tower's set)] [--aud DIR (a speech encoder's set)] [--fold FILE --enc FILE --tokenizer FILE (a speech model)]\n";
 
 /// The v0.22.3 `--form qad` LFM3 guard (spec "probe/convert sub-grammar"):
-/// the qad form ships only with the LFM3-1.7B engine, and the guard fires
-/// on the model-dir name **before** any checkpoint inspection. `{dir}` is
-/// the offending MODEL_DIR word verbatim.
-const LFM3_QAD_GUARD: &str = "halogen-npu: {dir}: the :qad form is LFM3-1.7B's only\n";
+/// the guard fires when the MODEL_DIR fails the LFM3-marker predicate
+/// ([`lfm3_marker_dir`], `FUN_00252210` [D]) — **mid-walk** for `convert`
+/// (the walk stops there; later tail words are never seen) and inside the
+/// strict `probe` tail, always before any checkpoint inspection. `{dir}` is
+/// the offending MODEL_DIR word verbatim; the printer adds the `halogen-npu: `
+/// prefix and the trailing newline.
+const LFM3_QAD_GUARD_BODY: &str = "{dir}: the :qad form is LFM3-1.7B's only";
 
 /// `flux` sub-usage, verbatim [S].
 const FLUX_USAGE: &str = "usage: halogen-npu flux noise SEED RES OUT | taef2 TAEF2 Z H W OUT_RGB [OUT_F32] | dit DEVDIR WEIGHTS RES STEP X CTX OUT [REPS] | image DEVDIR WEIGHTS RES SEED CTX OUT_RGB [OUT_LATENTS] [REPS] | enc TAEF2 RGB W H OUT_Z | edit DEVDIR WEIGHTS SIZE SEED CTX OUT_RGB [options]\n";
@@ -409,12 +412,15 @@ fn devices_manifest(dir: &str) -> i32 {
     0
 }
 
-/// `probe MODEL_DIR [--form FORM]` / `convert MODEL_DIR DEVICES_DIR OUT
-/// [--name ID] [--source SRC] [--if-stale] [--form qad] [--vis DIR] [--aud
-/// DIR] [--fold FILE --enc FILE --tokenizer FILE]` — shared handler
-/// `FUN_0022f180` [D]; the v0.22.3 sub-grammar (spec "probe/convert
-/// sub-grammar (v0.22.3)") adds the `--form` group and tightens the
-/// positional/flag placement rules.
+// `probe MODEL_DIR [--form FORM]` / `convert MODEL_DIR DEVICES_DIR OUT
+// [--name ID] [--source SRC] [--if-stale] [--form qad] [--vis DIR] [--aud
+// DIR] [--fold FILE --enc FILE --tokenizer FILE]` — shared handler
+// `FUN_00299ba0` [D] (v0.22.3; the v0.18.21-era export named the handler
+// `FUN_0022f180`); the interleaved-shape contract is derived in
+// docs/analysis/evidence/halogen-npu/convert-argv/derivation.md.
+
+/// Dispatch bridge: `probe` and `convert` share the one reference handler
+/// that the convert-argv derivation covers.
 fn probe_convert(argv: &[String]) -> i32 {
     if argv[1] == "probe" {
         return probe(argv);
@@ -422,77 +428,157 @@ fn probe_convert(argv: &[String]) -> i32 {
     convert(argv)
 }
 
-/// `probe` (v0.22.3 [RV]): MODEL_DIR is `argv[2]` **verbatim** — even a
+/// The LFM3-marker predicate (`FUN_00252210` [D]): `<dir>/config.json` parses
+/// as a single JSON value whose **top level** carries the string
+/// `"model_type": "lfm3"` (case-sensitive — `LFM3` is not the marker [RV
+/// fam-lfm3-upper]). Doubles as the qad guard's pass/fail switch in both the
+/// `probe` tail rule and the `convert` walker.
+fn lfm3_marker_dir(dir: &str) -> bool {
+    match read_config(dir) {
+        ConfigRead::Parsed(value) => {
+            value.object_get("model_type").and_then(JsonValue::as_str) == Some("lfm3")
+        }
+        _ => false,
+    }
+}
+
+/// `probe` (v0.22.3 [RV] + [D]): MODEL_DIR is `argv[2]` **verbatim** — even a
 /// `--`-prefixed word is accepted as a directory name (`probe --bogus`
 /// proceeds to the checkpoint inspection naming `--bogus`). The remainder
 /// must be empty or exactly `--form FORM`; any other tail (extra
 /// positionals, other flags, a valueless `--form`) falls back to the
-/// sub-usage, exit 1. The form semantics run before the checkpoint
+/// sub-usage, exit 1. The form semantics run **before** any checkpoint
 /// inspection.
 fn probe(argv: &[String]) -> i32 {
     let Some(dir) = argv.get(2) else {
         return usage(PROBE_USAGE, 1);
     };
     match argv.len() {
-        3 => inspect_model(dir),
+        3 => probe_bare(dir),
         5 if argv[3] == "--form" => probe_form(dir, &argv[4]),
         _ => usage(PROBE_USAGE, 1),
     }
 }
 
-/// The `--form` value semantics shared by `probe` and `convert`: only the
-/// lowercase `qad` is recognised (the value is echoed verbatim, case
-/// preserved — `QAD`/`QQ` are unknown); `qad` trips the LFM3 guard, which
-/// names the MODEL_DIR and fires before any checkpoint inspection (the
-/// genuine LFM3 success path needs real weights — deferred, spec
-/// "Method and limitations").
-fn probe_form(dir: &str, form: &str) -> i32 {
-    usage(&form_error_body("probe", dir, form), 2)
+/// Bare `probe DIR`: the Flux2-Klein sniffer ([`flux2_marker_dir`]) runs
+/// before any inspection — a marker dir prints the family banner to stdout
+/// and exits 0 [D] (handler `param_1 == 2` gate) + [RV `f2-probe-banner`];
+/// every other dir takes the inspection road unchanged. The `--form` tail
+/// shapes bypass the short-circuit: strict-tail validation and the LFM3
+/// guard run first ([RV `f2-probe-form-guard`]).
+fn probe_bare(dir: &str) -> i32 {
+    if flux2_marker_dir(dir) {
+        print!("{FLUX2_FAMILY_BANNER}");
+        return 0;
+    }
+    inspect_model(dir)
 }
 
-/// The subcommand-carrying unknown-form message (`{infix}: unknown form
-/// {value}` — the value echoed verbatim, case preserved). One builder so
-/// the probe handler and the convert walker cannot drift apart.
+/// The `--form` value semantics of the strict `probe` tail [D]: a value other
+/// than the lowercase `qad` is echoed verbatim (case preserved — `QAD` is
+/// unknown); `qad` runs the LFM3 guard **inline** — a MODEL_DIR that is not
+/// an LFM3-marker directory refuses with the guard naming it, while a marker
+/// directory proceeds into the LFM3 pipeline (whose first deterministic rung
+/// on this host is the stage-1 inspection, [RV] `s5`/`s6b` — byte-identical
+/// to the plain-inspection outcome).
+fn probe_form(dir: &str, form: &str) -> i32 {
+    let (body, code) = probe_form_body(dir, form);
+    usage(&body, code)
+}
+
+/// Pure body of [`probe_form`] (testable without stderr capture).
+fn probe_form_body(dir: &str, form: &str) -> (String, i32) {
+    if form != "qad" {
+        return (
+            format!("halogen-npu: {}\n", unknown_form_message("probe", form)),
+            2,
+        );
+    }
+    if lfm3_marker_dir(dir) {
+        // Guard passed: the LFM3 pipeline takes over; on stub-host fixtures
+        // it refuses at the same stage-1 gate the plain inspection reaches.
+        return inspect_body(dir);
+    }
+    (format!("halogen-npu: {}\n", lfm3_guard_body(dir)), 2)
+}
+
+/// The subcommand-carrying unknown-form message body (`{infix}: unknown form
+/// {value}` — the value echoed verbatim, case preserved). One builder so the
+/// probe handler and the convert walker cannot drift apart.
 fn unknown_form_message(infix: &str, form: &str) -> String {
     format!("{infix}: unknown form {form}")
 }
 
-/// The stderr body (with the `halogen-npu: ` prefix and trailing newline)
-/// for a `--form` verdict: the LFM3 guard for `qad`, or the unknown-form
-/// error carrying the subcommand infix (`probe: `/`convert: `). Pure so
-/// the grammar is testable without stderr capture.
-fn form_error_body(infix: &str, dir: &str, form: &str) -> String {
-    if form == "qad" {
-        LFM3_QAD_GUARD.replace("{dir}", dir)
-    } else {
-        format!("halogen-npu: {}\n", unknown_form_message(infix, form))
+/// The LFM3 guard body (no `halogen-npu: ` prefix, no trailing newline):
+/// names the offending MODEL_DIR.
+fn lfm3_guard_body(dir: &str) -> String {
+    LFM3_QAD_GUARD_BODY.replace("{dir}", dir)
+}
+
+// ---------------------------------------------------------------------------
+// Flux2-Klein dispatch (review-attested 2026-12-29, transcripts appendix
+// `f2-*`): the handler checks the model_index sniffer (`FUN_00252480`)
+// BEFORE the LFM3 marker and the inspection. A marker dir makes the bare
+// `probe` print the family banner (stdout, exit 0) without any inspection;
+// a clean `convert` walk descends into the converter's transformer-config
+// ladder instead. The sig token is witnessed static (constant across mutated
+// junk fields; deeper derivation is engine territory — residual).
+// ---------------------------------------------------------------------------
+
+/// The sniffer's marker value: a top-level string `_class_name` exactly equal
+/// to this (case-sensitive — a lower-case near-miss falls through to the
+/// inspection [RV `f2-probe-nearmiss`]).
+const FLUX2_MARKER_VALUE: &str = "Flux2KleinPipeline";
+
+/// The bare-probe family banner, byte-exact (stdout, `\n`-terminated,
+/// exit 0; [RV `f2-probe-banner`]).
+const FLUX2_FAMILY_BANNER: &str =
+    "family=flux2 task=image base=flux2-klein-4b sig=d3072.h24x128.b5x20.m9216.c7680\n";
+
+/// The Flux2-Klein marker predicate ([D] `FUN_00252480` + [RV] the
+/// `f2-*` attestations): `<dir>/model_index.json` parses and its top level
+/// carries the string `"_class_name": "Flux2KleinPipeline"`. A dir carrying
+/// BOTH markers dispatches Flux2 on both roads ([RV `f2-both-markers`]).
+fn flux2_marker_dir(dir: &str) -> bool {
+    match read_json_file(&format!("{dir}/model_index.json")) {
+        ConfigRead::Parsed(value) => {
+            value.object_get("_class_name").and_then(JsonValue::as_str) == Some(FLUX2_MARKER_VALUE)
+        }
+        _ => false,
     }
 }
 
 /// `convert` (v0.22.3 [RV]): needs MODEL_DIR DEVICES_DIR OUT (`argc >= 5`)
 /// else sub-usage, exit 1. The words after OUT are walked left to right by
-/// [`convert_tail`]; a shape error exits 2 naming the offending word, an
-/// invalid `--form` value exits 2 immediately (leftmost invalid value
-/// wins), and a valid `--form qad` defers to the LFM3 guard **before** the
-/// checkpoint inspection. Only when the walk is clean does the port stamp
-/// the weights file (O37) after a successful inspection.
+/// [`convert_tail`]; a shape error exits 2 naming the offending word — and a
+/// `--form qad` whose MODEL_DIR fails the LFM3-marker predicate refuses
+/// **inline, mid-walk** (later words are never seen [D] + [RV] `s3`/`s4`),
+/// while a marker directory keeps the walk going with the qad mode latched.
+/// Only when the walk is clean does the port stamp the weights file (O37)
+/// after a successful inspection.
 fn convert(argv: &[String]) -> i32 {
     if argv.len() < 5 {
         return usage(PROBE_USAGE, 1);
     }
-    match convert_tail(argv) {
-        Err(error) => return usage(&format!("halogen-npu: {error}\n"), 2),
-        Ok(false) => {}
-        Ok(true) => {
-            return usage(&LFM3_QAD_GUARD.replace("{dir}", &argv[2]), 2);
-        }
+    if let Err(error) = convert_tail(argv) {
+        return usage(&format!("halogen-npu: {error}\n"), 2);
     }
     // v0.20.5 [S] stamping (O37): the weights stamp (version 1) for OUT is
     // written only when the conversion proceeds — the reference emits no
     // stamp output when the checkpoint inspection fails (probed), so the
     // stamp write follows a successful inspection (the conversion itself is
     // XRT-gated); a failed write only warns, the exit code is unchanged.
-    let code = inspect_model(&argv[2]);
+    // [D] A qad-latched walk reaches the same inspection: the marker passed,
+    // so the LFM3 branch of [`inspect_body`] speaks for the pipeline.
+    // Post-clean-walk FAMILY DISPATCH ([D] handler ~line 200 ff.: the Flux2
+    // sniffer outranks the LFM3 marker — [RV `f2-both-markers`]): on a marker
+    // dir the converter's transformer-config ladder runs ([RV
+    // `f2-transformer-ladder`]), never the generic inspection.
+    let code = if flux2_marker_dir(&argv[2]) {
+        flux2_converter_code(&argv[2])
+    } else {
+        inspect_model(&argv[2])
+    };
     if code != 0 {
         return code;
     }
@@ -502,24 +588,27 @@ fn convert(argv: &[String]) -> i32 {
     code
 }
 
-/// Convert tail grammar (v0.22.3 [RV], spec "probe/convert sub-grammar"):
-/// each word after the three positionals must be a known flag.
-/// `--if-stale` is boolean; `--name`/`--source`/`--vis`/`--aud`/`--fold`/
-/// `--enc`/`--tokenizer` take one value; `--form` takes one value validated
-/// inline (`qad` accepted, anything else errors immediately — the
-/// leftmost invalid value wins, e.g. `--form zz --bogus` reports the form,
-/// not the flag). A missing value, an unknown flag or a bare word errors
-/// naming the offending word itself (`convert: unknown argument <word>`,
-/// exit 2). `Ok(true)` reports that a valid `--form qad` appeared (the
-/// LFM3 guard then fires before the inspection); `Err` carries the message
-/// body without the `halogen-npu: ` prefix or trailing newline.
+/// Convert tail grammar (v0.22.3 [D]+[RV], derivation
+/// `convert-argv/derivation.md` §"The convert walker"): each word after the
+/// three positionals must be a known flag. `--if-stale` is boolean;
+/// `--name`/`--source`/`--vis`/`--fold`/`--enc`/`--tokenizer` take one value
+/// — consumed **blindly**, so an operand that is itself flag-shaped still
+/// pairs ([D] + [RV] `s9`; the reference's `--aud` arm consumes its operand
+/// and discards it — no store slot exists, CLI-neutral [D]); `--form` takes
+/// one value validated inline: anything but the lowercase `qad` errors
+/// immediately (the leftmost invalid value wins), and `qad` fires the LFM3
+/// guard **here and now** — a non-marker MODEL_DIR ends the walk with the
+/// guard body (later tail words never inspected [RV] `s3`/`s4`), a marker
+/// MODEL_DIR latches qad mode and the walk continues. A missing value, an
+/// unknown flag, a bare word or the empty word errors naming the offending
+/// word itself (`convert: unknown argument <word>`, exit 2). `Ok(true)`
+/// reports that a guard-passing `--form qad` appeared; `Err` carries the
+/// message body without the `halogen-npu: ` prefix or trailing newline.
 ///
-/// Deliberately unsimplified (spec "Divergent shapes"): the reference's
-/// treatment of `--`-prefixed words *among* the first three positionals
-/// (they fill positional slots without pairing — e.g. `convert --form qad M
-/// D O` names `D` unknown) is not reproduced here; the port only accepts
-/// the clean three-positional-then-flags shape and diverges on those
-/// interleavings.
+/// Positional slots are raw argv indices with **no pairing and no quota
+/// arithmetic** ([D] + [RV] `s1`/`s2`/`s12`): `convert --form qad M D O`
+/// fills M=`--form`, D=`qad`, OUT=`M` and walks `[D, O]`, so the first tail
+/// word `D` errors — the retired "Divergent shapes" puzzle, solved.
 fn convert_tail(argv: &[String]) -> Result<bool, String> {
     let mut qad = false;
     let mut i = 5;
@@ -529,10 +618,15 @@ fn convert_tail(argv: &[String]) -> Result<bool, String> {
             "--if-stale" => i += 1,
             "--form" => {
                 let Some(form) = argv.get(i + 1) else {
-                    return Err("convert: unknown argument --form".to_string());
+                    return Err(format!("convert: unknown argument {arg}"));
                 };
                 if form != "qad" {
                     return Err(unknown_form_message("convert", form));
+                }
+                // [D] The guard fires inline (LAB_0029a390 arm): the walk
+                // stops on a non-marker MODEL_DIR, before any later word.
+                if !lfm3_marker_dir(&argv[2]) {
+                    return Err(lfm3_guard_body(&argv[2]));
                 }
                 qad = true;
                 i += 2;
@@ -550,36 +644,449 @@ fn convert_tail(argv: &[String]) -> Result<bool, String> {
     Ok(qad)
 }
 
-/// Checkpoint inspection (`FUN_001fad90`): every documented form exits 2 —
-/// missing config.json, or a `model_type` the engine reports [RV]. The
-/// success output (`family=… task=… base=… sig=…`) needs real weights and is
-/// not observable with the stub library (spec ambiguity (b)).
+// ---------------------------------------------------------------------------
+// Checkpoint inspection (the converter family's shared front, `FUN_00273bf0`
+// lineage) — error taxonomy derived 2026-12-29, derivation §"Checkpoint-
+// inspection error taxonomy"; every row below is [RV] live-probed.
+// ---------------------------------------------------------------------------
+
+/// One parsed configuration document: only the classes the contract needs.
+/// Strings and numbers keep their content/source text for the family-message
+/// echo ([RV] `fam-wrong-type` echoes `5`); everything else renders as the
+/// empty token ([RV] `b-bool-true`, `b-null`, `b-mt-array`, `b-mt-obj`).
+#[derive(Debug, PartialEq)]
+enum JsonValue {
+    Null,
+    Bool(bool),
+    Number(String),
+    Str(String),
+    Array(Vec<JsonValue>),
+    /// Insertion-ordered; duplicate-key lookups resolve **first-wins** [RV
+    /// b-dup-keys].
+    Object(Vec<(String, JsonValue)>),
+}
+
+impl JsonValue {
+    /// The string content, only for the `Str` class (the marker predicate
+    /// requires a real string — numbers/booleans never match `lfm3`).
+    fn as_str(&self) -> Option<&str> {
+        match self {
+            JsonValue::Str(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    /// First-wins top-level lookup (objects only).
+    fn object_get(&self, key: &str) -> Option<&JsonValue> {
+        match self {
+            JsonValue::Object(pairs) => pairs.iter().find(|(k, _)| k == key).map(|(_, v)| v),
+            _ => None,
+        }
+    }
+
+    /// The family-message echo: string content / number source text, empty
+    /// for every other class [RV].
+    fn echo(&self) -> String {
+        match self {
+            JsonValue::Str(s) => s.clone(),
+            JsonValue::Number(n) => n.clone(),
+            _ => String::new(),
+        }
+    }
+}
+
+/// Guard against hostile nesting (the reference's own cap is uncertified —
+/// residual; the port fails closed as *invalid* past the cap rather than
+/// overflowing the stack).
+const JSON_DEPTH_CAP: usize = 128;
+
+/// Parse the **first** complete JSON value at the start of `input`, ignoring
+/// any trailing content ([RV] `b-trailing`: a valid object followed by junk
+/// still classifies by the object). Leading whitespace is skipped; an input
+/// with no parseable value yields `None` → the `is not valid JSON` class.
+fn parse_first_json(input: &str) -> Option<JsonValue> {
+    let mut parser = JsonParser {
+        src: input,
+        bytes: input.as_bytes(),
+        i: 0,
+        depth: 0,
+    };
+    parser.skip_ws();
+    parser.value()
+}
+
+struct JsonParser<'a> {
+    src: &'a str,
+    bytes: &'a [u8],
+    i: usize,
+    depth: usize,
+}
+
+impl<'a> JsonParser<'a> {
+    fn peek(&self) -> Option<u8> {
+        self.bytes.get(self.i).copied()
+    }
+
+    fn skip_ws(&mut self) {
+        while matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+            self.i += 1;
+        }
+    }
+
+    fn value(&mut self) -> Option<JsonValue> {
+        if self.depth >= JSON_DEPTH_CAP {
+            return None;
+        }
+        match self.peek()? {
+            b'{' => self.object(),
+            b'[' => self.array(),
+            b'"' => self.string().map(JsonValue::Str),
+            b't' => self.literal("true").then_some(JsonValue::Bool(true)),
+            b'f' => self.literal("false").then_some(JsonValue::Bool(false)),
+            b'n' => self.literal("null").then_some(JsonValue::Null),
+            b'-' | b'0'..=b'9' => self.number(),
+            _ => None,
+        }
+    }
+
+    fn literal(&mut self, word: &str) -> bool {
+        if self.bytes[self.i..].starts_with(word.as_bytes()) {
+            self.i += word.len();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// RFC 8259 number shape; the source slice is kept for the echo. Digit
+    /// runs are accepted leniently (leading zeros included — the reference's
+    /// tolerance for `01`-style tokens is uncertified; residual).
+    fn number(&mut self) -> Option<JsonValue> {
+        let start = self.i;
+        if self.peek() == Some(b'-') {
+            self.i += 1;
+        }
+        let digits = self.digit_run();
+        if digits == 0 {
+            return None;
+        }
+        if self.peek() == Some(b'.') {
+            self.i += 1;
+            if self.digit_run() == 0 {
+                return None;
+            }
+        }
+        if matches!(self.peek(), Some(b'e' | b'E')) {
+            self.i += 1;
+            if matches!(self.peek(), Some(b'+' | b'-')) {
+                self.i += 1;
+            }
+            if self.digit_run() == 0 {
+                return None;
+            }
+        }
+        Some(JsonValue::Number(self.src[start..self.i].to_string()))
+    }
+
+    fn digit_run(&mut self) -> usize {
+        let start = self.i;
+        while matches!(self.peek(), Some(b'0'..=b'9')) {
+            self.i += 1;
+        }
+        self.i - start
+    }
+
+    /// A JSON string with escape decoding (`\" \\ \/ \b \f \n \r \t` and
+    /// `\uXXXX`, surrogate pairs combined, unpaired surrogates → U+FFFD —
+    /// the reference's exact rendering of exotic escapes is uncertified;
+    /// residual). Multi-byte UTF-8 passes through raw runs untouched (no
+    /// continuation byte can masquerade as `"` or `\`).
+    fn string(&mut self) -> Option<String> {
+        self.i += 1; // opening quote
+        let mut out = String::new();
+        let mut run = self.i;
+        loop {
+            let c = self.peek()?; // unterminated → invalid
+            match c {
+                b'"' => {
+                    out.push_str(&self.src[run..self.i]);
+                    self.i += 1;
+                    return Some(out);
+                }
+                b'\\' => {
+                    out.push_str(&self.src[run..self.i]);
+                    self.i += 1;
+                    let esc = self.peek()?;
+                    let ch = match esc {
+                        b'"' => '"',
+                        b'\\' => '\\',
+                        b'/' => '/',
+                        b'b' => '\u{8}',
+                        b'f' => '\u{c}',
+                        b'n' => '\n',
+                        b'r' => '\r',
+                        b't' => '\t',
+                        b'u' => {
+                            self.i += 1;
+                            let first = self.hex4()? as u32;
+                            // A high surrogate combines with a following
+                            // `\uXXXX` low surrogate; anything else (lone
+                            // surrogate included) falls to char::from_u32's
+                            // None → U+FFFD.
+                            let scalar = if (0xD800..0xDC00).contains(&first)
+                                && self.bytes[self.i..].starts_with(b"\\u")
+                            {
+                                // Step over the second escape's `\` and `u`.
+                                self.i += 2;
+                                let low = self.hex4()? as u32;
+                                if (0xDC00..0xE000).contains(&low) {
+                                    0x10000 + ((first - 0xD800) << 10) + (low - 0xDC00)
+                                } else {
+                                    first
+                                }
+                            } else {
+                                first
+                            };
+                            let ch = char::from_u32(scalar).unwrap_or('\u{FFFD}');
+                            // The trailing `self.i += 1` below steps over the
+                            // escape character; the 'u' arm already consumed
+                            // it (plus the hex digits) — compensate so the
+                            // next raw run starts at the right byte.
+                            self.i -= 1;
+                            ch
+                        }
+                        _ => return None, // invalid escape
+                    };
+                    out.push(ch);
+                    self.i += 1;
+                    run = self.i;
+                }
+                _ => self.i += 1,
+            }
+        }
+    }
+
+    fn hex4(&mut self) -> Option<u16> {
+        let mut value: u16 = 0;
+        for _ in 0..4 {
+            let digit = match self.peek()? {
+                b'0'..=b'9' => self.peek().unwrap() - b'0',
+                b'a'..=b'f' => self.peek().unwrap() - b'a' + 10,
+                b'A'..=b'F' => self.peek().unwrap() - b'A' + 10,
+                _ => return None,
+            };
+            value = value * 16 + digit as u16;
+            self.i += 1;
+        }
+        Some(value)
+    }
+
+    fn object(&mut self) -> Option<JsonValue> {
+        self.depth += 1;
+        let mut pairs = Vec::new();
+        self.i += 1; // '{'
+        self.skip_ws();
+        if self.peek() == Some(b'}') {
+            self.i += 1;
+            self.depth -= 1;
+            return Some(JsonValue::Object(pairs));
+        }
+        loop {
+            self.skip_ws();
+            if self.peek()? != b'"' {
+                return None;
+            }
+            let key = self.string()?;
+            self.skip_ws();
+            if self.peek()? != b':' {
+                return None;
+            }
+            self.i += 1;
+            self.skip_ws();
+            let value = self.value()?;
+            pairs.push((key, value));
+            self.skip_ws();
+            match self.peek()? {
+                b',' => self.i += 1,
+                b'}' => {
+                    self.i += 1;
+                    self.depth -= 1;
+                    return Some(JsonValue::Object(pairs));
+                }
+                _ => return None,
+            }
+        }
+    }
+
+    fn array(&mut self) -> Option<JsonValue> {
+        self.depth += 1;
+        let mut items = Vec::new();
+        self.i += 1; // '['
+        self.skip_ws();
+        if self.peek() == Some(b']') {
+            self.i += 1;
+            self.depth -= 1;
+            return Some(JsonValue::Array(items));
+        }
+        loop {
+            self.skip_ws();
+            items.push(self.value()?);
+            self.skip_ws();
+            match self.peek()? {
+                b',' => self.i += 1,
+                b']' => {
+                    self.i += 1;
+                    self.depth -= 1;
+                    return Some(JsonValue::Array(items));
+                }
+                _ => return None,
+            }
+        }
+    }
+}
+
+/// The state of `<dir>/config.json` per the inspection taxonomy [D]+[RV].
+enum ConfigRead {
+    /// Open failed as "no such file" → the `holds no config.json` class.
+    Missing,
+    /// Exists but cannot be read as text (e.g. is a directory [RV
+    /// b-config-is-dir]) → the `is not valid JSON` class.
+    Unreadable,
+    /// Read but not a single parseable JSON value (empty, whitespace-only,
+    /// garbage [RV fam-junk, b-empty-file, b-whitespace]) → `is not valid JSON`.
+    Invalid,
+    /// A complete JSON value parsed (trailing content ignored).
+    Parsed(JsonValue),
+}
+
+fn read_config(dir: &str) -> ConfigRead {
+    read_json_file(&format!("{dir}/config.json"))
+}
+
+/// Read and first-parse the JSON document at `path` (the inspection taxonomy's
+/// file-state classes: missing / unreadable / unparsable / parsed). Shared by
+/// the checkpoint inspection (`config.json`) and the Flux2-Klein sniffer
+/// (`model_index.json`).
+fn read_json_file(path: &str) -> ConfigRead {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return ConfigRead::Missing;
+        }
+        Err(_) => return ConfigRead::Unreadable,
+    };
+    match parse_first_json(&text) {
+        Some(value) => ConfigRead::Parsed(value),
+        None => ConfigRead::Invalid,
+    }
+}
+
+/// Checkpoint inspection ([`FUN_00273bf0`] lineage; the converters share the
+/// front): every documented form exits **2** [RV]. The family message doubles
+/// the echoed token (`is a {t} checkpoint (model_type {t})`); the absent /
+/// non-object classes echo the literal `unknown`.
 fn inspect_model(dir: &str) -> i32 {
-    let Ok(config) = fs::read_to_string(format!("{dir}/config.json")) else {
-        return usage(
-            &format!(
+    let (body, code) = inspect_body(dir);
+    usage(&body, code)
+}
+
+/// Pure classification behind [`inspect_model`] (testable without stderr
+/// capture). Classes and transcripts: derivation §"Checkpoint-inspection error
+/// taxonomy" — missing (`s13`/`s14`), unreadable/unparsable
+/// (`fam-junk`/`b-config-is-dir`/`b-empty-file`/`b-whitespace`), non-object
+/// or keyless (`b-array-doc`/`b-string-doc`/`b-number-doc`/`fam-empty-obj`/
+/// `fam-no-model-type`), string families (`fam-qwen3-dense`/`fam-qwen35-hybrid`/
+/// `fam-lfm3-upper`), number echo (`fam-wrong-type`), empty-render classes
+/// (`b-bool-true`/`b-null`/`b-mt-array`/`b-mt-obj`) and the LFM3 branch
+/// (`s5`/`s6`/`s6b`).
+fn inspect_body(dir: &str) -> (String, i32) {
+    match read_config(dir) {
+        ConfigRead::Missing => (
+            format!(
                 "halogen-npu: {dir} holds no config.json (a Hugging Face checkpoint directory){MODEL_TAIL}\n"
             ),
             2,
-        );
-    };
-    // [RV] `model_type` from the config; absent → `unknown`.
-    let model_type = json_string_field(&config, "model_type").unwrap_or("unknown");
-    usage(
-        &format!(
-            "halogen-npu: {dir} is a {model_type} checkpoint (model_type {model_type}){MODEL_TAIL}\n"
         ),
-        2,
-    )
+        ConfigRead::Unreadable | ConfigRead::Invalid => (
+            format!("halogen-npu: {dir}/config.json is not valid JSON\n"),
+            2,
+        ),
+        ConfigRead::Parsed(value) => {
+            let token = value.object_get("model_type");
+            match token {
+                // The LFM3 marker routes into the LFM3 pipeline: on stub-host
+                // fixtures the first deterministic rung is the stage-1 refusal
+                // ([D] FUN_0027e640's config gates; [RV] s5/s6/s6b — probe-qad,
+                // convert-qad and plain inspection agree byte-for-byte).
+                Some(t) if t.as_str() == Some("lfm3") => match lfm3_stage1_refusal(dir, &value) {
+                    Some(body) => (body, 2),
+                    // Past stage 1 the reference computes shape signatures
+                    // against hard-coded engine constants and runs the GGUF
+                    // census — XRT/engine territory, unobservable here; the
+                    // generic family line stands in (spec residual).
+                    None => (family_line(dir, "lfm3"), 2),
+                },
+                Some(t) => (family_line(dir, &t.echo()), 2),
+                None => (family_line(dir, "unknown"), 2),
+            }
+        }
+    }
 }
 
-/// Minimal JSON string-field lookup (std-only): the value of `"key": "value"`.
-fn json_string_field<'a>(json: &'a str, key: &str) -> Option<&'a str> {
-    let (_, after) = json.split_once(&format!("\"{key}\""))?;
-    let after = after.trim_start().strip_prefix(':')?.trim_start();
-    let value = after.strip_prefix('"')?;
-    let end = value.find('"')?;
-    Some(&value[..end])
+/// The stage-1 LFM3 text-config gates ([D] `FUN_0027e640` lines ~124–158:
+/// `layer_types` must be a JSON array, `norm_eps` must be present,
+/// `tie_word_embeddings` must be `true` and `conv_bias` absent-or-`false`).
+/// `Some(refusal)` when any gate fails; `None` when the directory sails past
+/// stage 1 (deeper gates unmodelled — spec residual).
+fn lfm3_stage1_refusal(dir: &str, doc: &JsonValue) -> Option<String> {
+    let layered = matches!(doc.object_get("layer_types"), Some(JsonValue::Array(_)));
+    let normalised = doc.object_get("norm_eps").is_some();
+    let tied = doc.object_get("tie_word_embeddings") == Some(&JsonValue::Bool(true));
+    let unbiased = !matches!(doc.object_get("conv_bias"), Some(JsonValue::Bool(true)));
+    if layered && normalised && tied && unbiased {
+        None
+    } else {
+        Some(format!(
+            "halogen-npu: {dir}/config.json: not an LFM3 text config\n"
+        ))
+    }
+}
+
+/// The generic family line: `halogen-npu: {dir} is a {token} checkpoint
+/// (model_type {token}){TAIL}` — `token` is the echoed value or `unknown`.
+fn family_line(dir: &str, token: &str) -> String {
+    format!("halogen-npu: {dir} is a {token} checkpoint (model_type {token}){MODEL_TAIL}\n")
+}
+
+/// The Flux2-Klein converter road on a clean `convert` walk: emit the
+/// transformer-config ladder ([`flux2_transformer_refusal`]) and carry its
+/// exit code.
+fn flux2_converter_code(dir: &str) -> i32 {
+    let (body, code) = flux2_transformer_refusal(dir);
+    usage(&body, code)
+}
+
+/// The Flux2-Klein converter's first observable rungs on this host ([D]
+/// `FUN_00279f50` behind the [`flux2_marker_dir`] sniffer; [RV
+/// `f2-transformer-ladder`]): a missing/unreadable `<M>/transformer/config.json`
+/// yields `cannot open <path>` (exit 2); a readable-but-unparsable one reuses
+/// the inspection's `is not valid JSON` class **against that path**; and ANY
+/// parsable content is refused by the shape gate on this host — witnessed
+/// identically for `{}` and `5` — so the all-content refusal stands in as the
+/// documented approximation (the real tensor-shape grammar behind it is
+/// engine territory, residual; cf. the LFM3 stage-1 fallback).
+fn flux2_transformer_refusal(dir: &str) -> (String, i32) {
+    let tf = format!("{dir}/transformer/config.json");
+    match fs::read_to_string(&tf) {
+        Err(_) => (format!("halogen-npu: cannot open {tf}\n"), 2),
+        Ok(text) => match parse_first_json(&text) {
+            None => (format!("halogen-npu: {tf} is not valid JSON\n"), 2),
+            Some(_) => (
+                format!("halogen-npu: {dir} is not FLUX.2-klein-4B's transformer shape (24 x 128 heads, 5 + 20 blocks, 128 in, 7,680 context)\n"),
+                2,
+            ),
+        },
+    }
 }
 
 /// `flux noise|taef2|dit|image|enc|edit ...` (hidden) — [RV] `flux`,
@@ -929,6 +1436,9 @@ mod tests {
     }
 
     // -- v0.22.3 probe/convert sub-grammar ---------------------------------
+    // Derived contract: docs/analysis/evidence/halogen-npu/convert-argv/
+    // derivation.md (Ghidra 12.1.4 decompile of FUN_00299ba0 + friends,
+    // corroborated by the live-probe transcripts s1–s15 / fam-* / b-*).
 
     /// Runs the convert tail grammar over the words after the three
     /// positionals (`convert A B C` = argv[1..5], program name included).
@@ -936,6 +1446,34 @@ mod tests {
         let mut argv = argv(&["convert", "A", "B", "C"]);
         argv.extend(args.iter().map(|arg| (*arg).to_string()));
         convert_tail(&argv)
+    }
+
+    /// Same, with explicit positional slots (the guard tests need a controlled
+    /// MODEL_DIR word).
+    fn convert_tail_dirs(
+        model: &str,
+        devices: &str,
+        out: &str,
+        args: &[&str],
+    ) -> Result<bool, String> {
+        let mut argv = argv(&["convert", model, devices, out]);
+        argv.extend(args.iter().map(|arg| (*arg).to_string()));
+        convert_tail(&argv)
+    }
+
+    /// A scratch directory under the project-local `.tmp` (AGENTS.md: no
+    /// system temp dirs), unique per `name` so parallel tests never collide.
+    fn inspect_scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.tmp")
+            .join("cc-halogen-npu-inspect")
+            .join(name);
+        fs::create_dir_all(&dir).expect("create inspection scratch dir");
+        dir
+    }
+
+    fn write_config(dir: &std::path::Path, content: &str) {
+        fs::write(dir.join("config.json"), content).expect("write config.json fixture");
     }
 
     #[test]
@@ -969,26 +1507,21 @@ mod tests {
         // Invalid values echo verbatim (case preserved) with the probe
         // infix, exit 2, before any checkpoint inspection [RV].
         assert_eq!(
-            form_error_body("probe", "", "zz"),
-            "halogen-npu: probe: unknown form zz\n"
+            probe_form_body("", "zz"),
+            ("halogen-npu: probe: unknown form zz\n".to_string(), 2)
         );
         assert_eq!(
-            form_error_body("probe", "", "QAD"),
-            "halogen-npu: probe: unknown form QAD\n"
+            probe_form_body("", "QAD"),
+            ("halogen-npu: probe: unknown form QAD\n".to_string(), 2)
         );
-        // The convert infix shares the grammar [RV].
+        // The lowercase qad trips the LFM3 guard naming the model dir when
+        // the dir is not an LFM3-marker directory [D + RV s14-era probes].
         assert_eq!(
-            form_error_body("convert", "AA", "QQ"),
-            "halogen-npu: convert: unknown form QQ\n"
-        );
-        // The lowercase qad trips the LFM3 guard naming the model dir [RV].
-        assert_eq!(
-            form_error_body("probe", "/some/dir", "qad"),
-            "halogen-npu: /some/dir: the :qad form is LFM3-1.7B's only\n"
-        );
-        assert_eq!(
-            form_error_body("convert", "AA", "qad"),
-            "halogen-npu: AA: the :qad form is LFM3-1.7B's only\n"
+            probe_form_body("/some/dir", "qad"),
+            (
+                "halogen-npu: /some/dir: the :qad form is LFM3-1.7B's only\n".to_string(),
+                2
+            )
         );
         // End to end through the dispatcher.
         assert_eq!(run(&argv(&["probe", "/nonexistent", "--form", "zz"])), 2);
@@ -996,9 +1529,72 @@ mod tests {
     }
 
     #[test]
+    fn convert_positional_slots_are_raw_argv_indices() {
+        // [D + RV s1/s2/s12]: the first three words after `convert` fill
+        // M/D/O verbatim — `--`-prefixed words among them raise nothing —
+        // and the tail grammar engages only at the fourth word.
+        assert_eq!(
+            convert_tail_dirs("--form", "qad", "M", &["D", "O"]),
+            Err("convert: unknown argument D".to_string())
+        );
+        assert_eq!(
+            convert_tail_dirs("AAAA", "--form", "BBBB", &["CCCC", "DDDD", "EEEE"]),
+            Err("convert: unknown argument CCCC".to_string())
+        );
+        assert_eq!(
+            convert_tail_dirs("M", "--vis", "D", &["O"]),
+            Err("convert: unknown argument O".to_string())
+        );
+        assert_eq!(run(&argv(&["convert", "--form", "qad", "M", "D", "O"])), 2);
+        assert_eq!(
+            run(&argv(&[
+                "convert", "AAAA", "--form", "BBBB", "CCCC", "DDDD", "EEEE"
+            ])),
+            2
+        );
+        assert_eq!(run(&argv(&["convert", "M", "--vis", "D", "O"])), 2);
+    }
+
+    #[test]
+    fn convert_qad_guard_fires_mid_walk() {
+        // [D + RV s3/s4/s4b]: on `--form qad` the reference tests the
+        // LFM3-marker predicate immediately; a failing MODEL_DIR ends the
+        // walk with the guard body — later tail words are never seen. The
+        // port mirrored the old deferred-guard order and diverged here.
+        let dirs = ("/nonexistent", "/nonexistent", "/nonexistent");
+        let guard = format!("{}: the :qad form is LFM3-1.7B's only", dirs.0);
+        assert_eq!(
+            convert_tail_dirs(dirs.0, dirs.1, dirs.2, &["--form", "qad", "--bogus"]),
+            Err(guard.clone())
+        );
+        // The first qad wins: the second `--form zz` is never reached.
+        assert_eq!(
+            convert_tail_dirs(dirs.0, dirs.1, dirs.2, &["--form", "qad", "--form", "zz"]),
+            Err(guard.clone())
+        );
+        // Leftmost-violation ordering still holds the other way round.
+        assert_eq!(
+            convert_tail_dirs(dirs.0, dirs.1, dirs.2, &["--bogus", "--form", "qad"]),
+            Err("convert: unknown argument --bogus".to_string())
+        );
+        assert_eq!(
+            run(&argv(&[
+                "convert",
+                "/nonexistent",
+                "/nonexistent",
+                "/nonexistent",
+                "--form",
+                "qad",
+                "--bogus"
+            ])),
+            2
+        );
+    }
+
+    #[test]
     fn convert_accepts_the_known_flag_grammar() {
-        // Pairs, the booleans and the speech trio all pass [RV]; the qad
-        // marker is reported for the LFM3 guard.
+        // Pairs, the booleans and the speech trio all pass [RV]; the empty
+        // tail inspects.
         assert_eq!(convert_tail_flags(&["--vis", "X"]), Ok(false));
         assert_eq!(convert_tail_flags(&["--aud", "Y"]), Ok(false));
         assert_eq!(convert_tail_flags(&["--if-stale"]), Ok(false));
@@ -1022,7 +1618,6 @@ mod tests {
             ]),
             Ok(false)
         );
-        assert_eq!(convert_tail_flags(&["--form", "qad"]), Ok(true));
         assert_eq!(convert_tail_flags(&[]), Ok(false));
         // The reference still proceeds to the checkpoint inspection.
         assert_eq!(
@@ -1041,9 +1636,30 @@ mod tests {
     }
 
     #[test]
+    fn convert_pair_operands_are_consumed_blindly() {
+        // [D + RV s9/s10]: a value-taking flag eats the immediately
+        // following word even when that word is itself flag-shaped — the
+        // operand is never re-examined as a flag. (The spec's formerly
+        // "unevidenced" F3 family, now evidenced.)
+        assert_eq!(
+            convert_tail_flags(&["--source", "--vis"]),
+            Ok(false),
+            "--source swallowed --vis as its operand"
+        );
+        assert_eq!(
+            convert_tail_flags(&["--name", "--form", "x", "y"]),
+            Err("convert: unknown argument x".to_string()),
+            "--name swallowed --form; the bare x then surfaces"
+        );
+        // --aud consumes its operand too (the reference discards the value —
+        // no store slot exists; CLI-neutral).
+        assert_eq!(convert_tail_flags(&["--aud", "--if-stale"]), Ok(false));
+    }
+
+    #[test]
     fn convert_rejects_malformed_tails_naming_the_offending_word() {
-        // A missing value, an unknown flag and a bare word all name
-        // themselves, exit 2 [RV].
+        // A missing value, an unknown flag, a bare word and the empty word
+        // all name themselves, exit 2 [RV s11 for the empty word].
         assert_eq!(
             convert_tail_flags(&["--vis"]),
             Err("convert: unknown argument --vis".into())
@@ -1068,6 +1684,10 @@ mod tests {
             convert_tail_flags(&["--vis", "X", "--aud"]),
             Err("convert: unknown argument --aud".into())
         );
+        assert_eq!(
+            convert_tail_flags(&[""]),
+            Err("convert: unknown argument ".into())
+        );
     }
 
     #[test]
@@ -1082,24 +1702,35 @@ mod tests {
             convert_tail_flags(&["--form", "QQ"]),
             Err("convert: unknown form QQ".into())
         );
-        // A valid qad followed by an invalid one: the walk validates each
-        // value inline, so the second (invalid) one aborts it.
-        assert_eq!(
-            convert_tail_flags(&["--form", "qad", "--form", "zz"]),
-            Err("convert: unknown form zz".into())
-        );
-        // The pure-qad tail is the LFM3-guard signal.
-        assert_eq!(convert_tail_flags(&["--form", "qad"]), Ok(true));
     }
 
     #[test]
-    fn convert_qad_defers_to_the_lfm3_guard_before_inspection() {
-        // `convert DIR ... --form qad` names DIR in the guard, exit 2 —
-        // even though DIR holds no config.json [RV].
+    fn convert_qad_on_a_marker_dir_continues_into_the_lfm3_pipeline() {
+        // [D + RV s5/s6/s6b]: a guard-PASSING `--form qad` latches qad mode
+        // and the walk continues; post-walk the LFM3 branch of the
+        // inspection speaks, and on a minimal fixture probe-qad,
+        // convert-qad and plain inspection agree byte-for-byte.
+        let dir = inspect_scratch("qad-marker-pass");
+        write_config(&dir, "{\"model_type\": \"lfm3\"}\n");
+        let dir_str = dir.to_str().unwrap();
+
+        // The marker predicate accepts the lowercase string only.
+        assert!(lfm3_marker_dir(dir_str));
+
+        // Walker: qad passes the guard → the walk ends clean with the latch.
+        assert_eq!(
+            convert_tail_dirs(dir_str, "/nonexistent", "/nonexistent", &["--form", "qad"]),
+            Ok(true)
+        );
+
+        // All three roads converge on the stage-1 refusal [RV s5 == s6 == s6b].
+        let stage1 = format!("halogen-npu: {dir_str}/config.json: not an LFM3 text config\n");
+        assert_eq!(probe_form_body(dir_str, "qad"), (stage1.clone(), 2));
+        assert_eq!(inspect_body(dir_str), (stage1.clone(), 2));
         assert_eq!(
             run(&argv(&[
                 "convert",
-                "/nonexistent",
+                dir_str,
                 "/nonexistent",
                 "/nonexistent",
                 "--form",
@@ -1107,17 +1738,385 @@ mod tests {
             ])),
             2
         );
-        // While an invalid form beats the guard (immediate validation).
+        assert_eq!(run(&argv(&["probe", dir_str, "--form", "qad"])), 2);
+        assert_eq!(run(&argv(&["probe", dir_str])), 2);
+        fs::remove_dir_all(&dir).expect("clean up scratch dir");
+    }
+
+    #[test]
+    fn lfm3_marker_requires_parsable_top_level_string() {
+        // [D FUN_00252210]: the predicate needs the document to parse AND a
+        // top-level string model_type == "lfm3". Garbage, nesting and case
+        // variants all fail — a malformed doc containing the marker words
+        // must NOT pass (the old loose scanner would have).
+        let dir = inspect_scratch("marker-predicates");
+        let cases = [
+            ("{\"model_type\": \"lfm3\"}", true),
+            ("{\"model_type\": \"LFM3\"}", false), // [RV fam-lfm3-upper]
+            ("{\"inner\": {\"model_type\": \"lfm3\"}}", false), // nested ≠ top-level
+            ("{\"model_type\": \"lfm3\"", false),  // truncated → unparsable
+            ("junk lfm3", false),
+            ("", false),
+        ];
+        for (content, expected) in cases {
+            write_config(&dir, content);
+            assert_eq!(
+                lfm3_marker_dir(dir.to_str().unwrap()),
+                expected,
+                "marker({content:?})"
+            );
+        }
+        fs::remove_dir_all(&dir).expect("clean up scratch dir");
+    }
+
+    #[test]
+    fn json_parser_classes() {
+        // Trailing content is tolerated; the first complete value wins
+        // [RV b-trailing]. Duplicate top-level keys resolve first-wins
+        // [RV b-dup-keys].
+        let doc = parse_first_json("{\"model_type\": \"qwen3_dense\"} junk").expect("trailing ok");
+        assert_eq!(
+            doc.object_get("model_type").and_then(JsonValue::as_str),
+            Some("qwen3_dense")
+        );
+        let dup = parse_first_json("{\"model_type\":\"qwen3_dense\",\"model_type\":\"lfm3\"}")
+            .expect("dup parses");
+        assert_eq!(
+            dup.object_get("model_type").and_then(JsonValue::as_str),
+            Some("qwen3_dense")
+        );
+        // Nested model_type must not leak into the top-level lookup.
+        let nested = parse_first_json("{\"model_type\":\"x\",\"inner\":{\"model_type\":\"lfm3\"}}")
+            .expect("nested parses");
+        assert_eq!(
+            nested.object_get("model_type").and_then(JsonValue::as_str),
+            Some("x")
+        );
+        // Number tokens keep their source text [RV fam-wrong-type].
+        assert_eq!(
+            parse_first_json("5").map(|v| v.echo()),
+            Some("5".to_string())
+        );
+        assert_eq!(
+            parse_first_json("-3.14e+10").map(|v| v.echo()),
+            Some("-3.14e+10".to_string())
+        );
+        // Booleans/null/arrays/objects render as the empty token [RV
+        // b-bool-true, b-null, b-mt-array, b-mt-obj].
+        for content in ["true", "null", "[1]", "{\"a\":1}"] {
+            let v = parse_first_json(content).expect("scalar parses");
+            assert_eq!(v.echo(), "", "echo({content:?})");
+        }
+        // Escape decoding (the reference's exotic-escape rendering is a
+        // residual; the common paths decode).
+        assert_eq!(
+            parse_first_json("\"a\\u0041b\"").map(|v| v.echo()),
+            Some("aAb".to_string())
+        );
+        assert_eq!(
+            parse_first_json("\"\\ud83d\\ude00\"").map(|v| v.echo()),
+            Some("😀".to_string())
+        );
+        assert_eq!(
+            parse_first_json("\"\\ud800\"").map(|v| v.echo()),
+            Some("\u{FFFD}".to_string())
+        );
+        // Invalid classes [RV fam-junk, b-empty-file, b-whitespace].
+        for content in [
+            "",
+            "   ",
+            "not json",
+            "{\"a\":}",
+            "[1,]",
+            "\"unterminated",
+            "-",
+            "1.",
+        ] {
+            assert!(parse_first_json(content).is_none(), "invalid({content:?})");
+        }
+        // Hostile nesting fails closed at the depth cap instead of
+        // overflowing the stack.
+        let deep = "[".repeat(JSON_DEPTH_CAP + 8);
+        assert!(parse_first_json(&deep).is_none());
+    }
+
+    #[test]
+    fn inspection_error_taxonomy() {
+        // Every class from derivation §"Checkpoint-inspection error
+        // taxonomy", pinned against the live-probe transcripts.
+        let dir = inspect_scratch("taxonomy");
+
+        // missing → holds no config.json + tail, exit 2 [RV s13/s14].
+        let (body, code) = inspect_body("/nonexistent-checkpoint-dir");
+        assert_eq!(code, 2);
+        assert_eq!(
+            body,
+            format!(
+                "halogen-npu: /nonexistent-checkpoint-dir holds no config.json (a Hugging Face checkpoint directory){MODEL_TAIL}\n"
+            )
+        );
+
+        // unreadable / unparsable → `{dir}/config.json is not valid JSON`,
+        // NO tail [RV fam-junk, b-config-is-dir, b-empty-file,
+        // b-whitespace, b-convert-junk].
+        for content in ["not json at all", "", "   \n\t "] {
+            write_config(&dir, content);
+            assert_eq!(
+                inspect_body(dir.to_str().unwrap()),
+                (
+                    format!(
+                        "halogen-npu: {}/config.json is not valid JSON\n",
+                        dir.display()
+                    ),
+                    2
+                ),
+                "content {content:?}"
+            );
+        }
+        // config.json exists but is a directory → the same class.
+        fs::remove_file(dir.join("config.json")).expect("remove file config");
+        fs::create_dir_all(dir.join("config.json")).expect("dir-as-config");
+        assert_eq!(
+            inspect_body(dir.to_str().unwrap()),
+            (
+                format!(
+                    "halogen-npu: {}/config.json is not valid JSON\n",
+                    dir.display()
+                ),
+                2
+            )
+        );
+        fs::remove_dir_all(dir.join("config.json")).expect("remove dir-as-config");
+
+        // non-object documents and keyless objects → unknown checkpoint [RV
+        // b-array-doc, b-string-doc, b-number-doc, fam-empty-obj,
+        // fam-no-model-type].
+        for content in ["[1,2]", "\"just a string\"", "5", "{}", "{\"foo\": 1}"] {
+            write_config(&dir, content);
+            assert_eq!(
+                inspect_body(dir.to_str().unwrap()),
+                (family_line(dir.to_str().unwrap(), "unknown"), 2),
+                "content {content:?}"
+            );
+        }
+
+        // string families echo verbatim [RV fam-qwen3-dense,
+        // fam-qwen35-hybrid, fam-lfm3-upper].
+        write_config(&dir, "{\"model_type\": \"qwen3_dense\"}");
+        assert_eq!(
+            inspect_body(dir.to_str().unwrap()),
+            (family_line(dir.to_str().unwrap(), "qwen3_dense"), 2)
+        );
+        write_config(&dir, "{\"model_type\": \"LFM3\"}");
+        assert_eq!(
+            inspect_body(dir.to_str().unwrap()),
+            (family_line(dir.to_str().unwrap(), "LFM3"), 2)
+        );
+
+        // number echoes its source text [RV fam-wrong-type]; bool/null and
+        // composites render empty [RV b-bool-true, b-null, b-mt-array,
+        // b-mt-obj].
+        write_config(&dir, "{\"model_type\": 5}");
+        assert_eq!(
+            inspect_body(dir.to_str().unwrap()),
+            (family_line(dir.to_str().unwrap(), "5"), 2)
+        );
+        for content in [
+            "{\"model_type\": true}",
+            "{\"model_type\": null}",
+            "{\"model_type\": [1]}",
+        ] {
+            write_config(&dir, content);
+            assert_eq!(
+                inspect_body(dir.to_str().unwrap()),
+                (family_line(dir.to_str().unwrap(), ""), 2),
+                "content {content:?}"
+            );
+        }
+
+        fs::remove_dir_all(&dir).expect("clean up scratch dir");
+    }
+
+    #[test]
+    fn lfm3_stage1_gates() {
+        // [D FUN_0027e640 config gates]: layer_types array + norm_eps
+        // present + tie_word_embeddings true + conv_bias absent-or-false.
+        // Failing any gate → the stage-1 refusal; passing all → the deeper
+        // engine territory the port cannot model (generic family line stands
+        // in — spec residual).
+        let dir = inspect_scratch("lfm3-stage1");
+        let dir_str = dir.to_str().unwrap();
+        let refusal = format!("halogen-npu: {dir_str}/config.json: not an LFM3 text config\n");
+
+        // The minimal marker fixture refuses (no layer_types/norm_eps/tie).
+        write_config(&dir, "{\"model_type\": \"lfm3\"}");
+        assert_eq!(inspect_body(dir_str), (refusal.clone(), 2));
+
+        // Full gate set → deeper, unmodelled → generic family stand-in.
+        write_config(
+            &dir,
+            "{\"model_type\": \"lfm3\", \"layer_types\": [], \"norm_eps\": 1e-05, \"tie_word_embeddings\": true}",
+        );
+        assert_eq!(
+            inspect_body(dir_str),
+            (family_line(dir_str, "lfm3"), 2),
+            "stage-1 pass falls through to the documented approximation"
+        );
+
+        // Each individual gate failing still refuses.
+        for bad in [
+            "{\"model_type\": \"lfm3\", \"layer_types\": {}, \"norm_eps\": 1, \"tie_word_embeddings\": true}",
+            "{\"model_type\": \"lfm3\", \"norm_eps\": 1, \"tie_word_embeddings\": true}",
+            "{\"model_type\": \"lfm3\", \"layer_types\": [], \"tie_word_embeddings\": true}",
+            "{\"model_type\": \"lfm3\", \"layer_types\": [], \"norm_eps\": 1, \"tie_word_embeddings\": false}",
+            "{\"model_type\": \"lfm3\", \"layer_types\": [], \"norm_eps\": 1, \"tie_word_embeddings\": true, \"conv_bias\": true}",
+        ] {
+            write_config(&dir, bad);
+            assert_eq!(inspect_body(dir_str), (refusal.clone(), 2), "gate fail {bad}");
+        }
+
+        fs::remove_dir_all(&dir).expect("clean up scratch dir");
+    }
+
+    // -- Flux2-Klein dispatch (review-attested 2026-12-29; transcripts
+    // appendix `f2-*` in the convert-argv archive) --------------------------
+
+    fn write_model_index(dir: &std::path::Path, content: &str) {
+        fs::write(dir.join("model_index.json"), content).expect("write model_index.json fixture");
+    }
+
+    #[test]
+    fn flux2_marker_requires_exact_top_level_class_name() {
+        // [D FUN_00252480 + RV f2-*]: the sniffer needs the marker file to
+        // parse with a TOP-LEVEL string `_class_name` exactly equal to
+        // "Flux2KleinPipeline" (case-sensitive, not nested).
+        let dir = inspect_scratch("flux2-marker-predicate");
+        let cases = [
+            (r#"{"_class_name": "Flux2KleinPipeline"}"#, true),
+            (r#"{"_class_name": "flux2kleinpipeline"}"#, false), // case-sensitive
+            (r#"{"outer": {"_class_name": "Flux2KleinPipeline"}}"#, false), // nested ≠ top
+            (r#"["_class_name"]"#, false),                       // non-object top level
+            (r#"{"_class_name": "Flux2KleinPipeline""#, false),  // truncated → unparsable
+            ("not json at all", false),
+            (r#"{"_classname": "Flux2KleinPipeline"}"#, false), // key miss
+        ];
+        for (content, expected) in cases {
+            write_model_index(&dir, content);
+            assert_eq!(
+                flux2_marker_dir(dir.to_str().unwrap()),
+                expected,
+                "marker({content:?})"
+            );
+        }
+        fs::remove_dir_all(&dir).expect("clean up scratch dir");
+    }
+
+    #[test]
+    fn probe_bare_short_circuits_only_on_a_flux2_marker() {
+        // [RV f2-probe-banner / f2-probe-nearmiss]: a marker dir prints the
+        // banner (captured by the contract matrix's stdout comparison) and
+        // exits 0; a near-miss falls through to the inspection, exit 2.
+        let marker = inspect_scratch("flux2-probe-marker");
+        write_model_index(&marker, r#"{"_class_name": "Flux2KleinPipeline"}"#);
+        assert_eq!(run(&argv(&["probe", marker.to_str().unwrap()])), 0);
+        let nearmiss = inspect_scratch("flux2-probe-nearmiss");
+        write_model_index(&nearmiss, r#"{"_class_name": "flux2kleinpipeline"}"#);
+        assert_eq!(run(&argv(&["probe", nearmiss.to_str().unwrap()])), 2);
+        fs::remove_dir_all(&marker).expect("clean up marker dir");
+        fs::remove_dir_all(&nearmiss).expect("clean up near-miss dir");
+    }
+
+    #[test]
+    fn flux2_transformer_ladder_rungs_are_pinned() {
+        // [RV f2-transformer-ladder]: missing transformer config →
+        // `cannot open`; readable-but-unparsable → the inspection's
+        // not-valid-JSON class against THAT path; ANY parsable content is
+        // refused by the shape gate on this host (the all-content refusal is
+        // the documented approximation — witness `{}` and `5` agreeing).
+        let dir = inspect_scratch("flux2-transformer-ladder");
+        let dir_str = dir.to_str().unwrap();
+
+        let (body, code) = flux2_transformer_refusal(dir_str);
+        assert_eq!(code, 2);
+        assert_eq!(
+            body,
+            format!("halogen-npu: cannot open {dir_str}/transformer/config.json\n")
+        );
+
+        fs::create_dir_all(dir.join("transformer")).expect("transformer dir");
+        let tf = dir.join("transformer/config.json");
+        fs::write(&tf, "not json").expect("write unparsable transformer config");
+        assert_eq!(
+            flux2_transformer_refusal(dir_str),
+            (
+                format!(
+                    "halogen-npu: {}/transformer/config.json is not valid JSON\n",
+                    dir_str
+                ),
+                2
+            )
+        );
+        for content in ["{}", "5", r#"{"layers": 1} junk"#] {
+            fs::write(&tf, content).expect("write parsable transformer config");
+            assert_eq!(
+                flux2_transformer_refusal(dir_str),
+                (
+                    format!("halogen-npu: {dir_str} is not FLUX.2-klein-4B's transformer shape (24 x 128 heads, 5 + 20 blocks, 128 in, 7,680 context)\n"),
+                    2
+                ),
+                "content {content:?}"
+            );
+        }
+        fs::remove_dir_all(&dir).expect("clean up ladder dir");
+    }
+
+    #[test]
+    fn flux2_precedence_over_lfm3_marker_on_both_roads() {
+        // [RV f2-both-markers + f2-probe-form-guard]: the dispatch law is
+        // asymmetric — the bare-probe road and the clean-convert walk prefer
+        // the sniffer's ladder even when config.json is an LFM3 marker, while
+        // the probe --form road ignores the sniffer entirely: qad guards on
+        // the lfm3 marker (passes here) and the LFM3 pipeline's stage-1
+        // refusal speaks.
+        let dir = inspect_scratch("flux2-precedence");
+        let dir_str = dir.to_str().unwrap();
+        write_model_index(&dir, r#"{"_class_name": "Flux2KleinPipeline"}"#);
+        write_config(&dir, r#"{"model_type": "lfm3"}"#);
+
+        // Bare probe: banner (0) despite the lfm3 marker.
+        assert_eq!(run(&argv(&["probe", dir_str])), 0);
+        // Plain convert: the sniffer's transformer ladder (2), not the LFM3
+        // stage-1 refusal.
+        assert_eq!(
+            run(&argv(&["convert", dir_str, "/nonexistent", "/nonexistent"])),
+            2
+        );
+        // probe --form qad: the guard passes (lfm3 marker) and the LFM3
+        // pipeline refuses at stage 1 — the sniffer is invisible on this road.
+        assert_eq!(
+            probe_form_body(dir_str, "qad"),
+            (
+                format!("halogen-npu: {dir_str}/config.json: not an LFM3 text config\n"),
+                2
+            )
+        );
+        // convert --form qad: guard passes, the walk latches, and the
+        // post-walk dispatch still prefers the sniffer's ladder → 2.
+        assert_eq!(
+            convert_tail_dirs(dir_str, "/nonexistent", "/nonexistent", &["--form", "qad"]),
+            Ok(true)
+        );
         assert_eq!(
             run(&argv(&[
                 "convert",
-                "/nonexistent",
+                dir_str,
                 "/nonexistent",
                 "/nonexistent",
                 "--form",
-                "zz"
+                "qad"
             ])),
             2
         );
+        fs::remove_dir_all(&dir).expect("clean up precedence dir");
     }
 }

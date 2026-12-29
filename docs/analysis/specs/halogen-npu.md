@@ -8,7 +8,7 @@
 > **Provenance:** halogen-flash-server v0.22.3; prior baselines v0.20.5
 > (`lyvyw7njybryws0gizlvxpx337p33xnh-…`, Phase 4 re-probe) and v0.18.21
 > (`fn6y2w20kbgjd8da8pwxbbc3gvmiycpy-…`, original freeze; see `full-plan.md` Appendix B).
-> **Evidence:** [`docs/analysis/evidence/halogen-npu/`](../evidence/halogen-npu/) (REA MCP session export + REA CLI/Ghidra 12.1.4 decompilation + binutils + runtime probes via a stub `libxrt_coreutil.so.2`; the v0.22.3 re-probe of 2026-12-14 captured every matrix argument shape under the rebuilt stub — working transcripts under `.tmp/drift-0.22.3/npu-{old,new}/`, regenerable by re-running the two store binaries).
+> **Evidence:** [`docs/analysis/evidence/halogen-npu/`](../evidence/halogen-npu/) (REA MCP session export + REA CLI/Ghidra 12.1.4 decompilation + binutils + runtime probes via a stub `libxrt_coreutil.so.2`; the v0.22.3 re-probe of 2026-12-14 captured every matrix argument shape under the rebuilt stub — working transcripts under `.tmp/drift-0.22.3/npu-{old,new}/`, regenerable by re-running the two store binaries; the 2026-12-29 `convert-argv/` archive decompiles the v0.22.3 walker region (`FUN_00299ba0` + helpers) and carries 33 live probes — the contract derivation for the interleaved shapes).
 
 Fact markers used throughout: **[RV]** = runtime-verified (probe transcript),
 **[D]** = decompile-derived (Ghidra 12.1.4), **[S]** = string-table observed.
@@ -174,7 +174,13 @@ Requires `argc >= 5` **[D]**.
 
 ### `probe MODEL_DIR [--form FORM]` / `convert MODEL_DIR DEVICES_DIR OUT […]` (v0.22.3 sub-grammar)
 
-Shared handler `FUN_0022f180` **[D]**. Sub-usage (verbatim, 254 bytes +
+Shared handler `FUN_00299ba0` **[D]** (v0.22.3; the v0.18.21-era export named it
+`FUN_0022f180` — same role, different build). The complete argv derivation —
+interleaved slots, the inline qad guard, the walker's error law and the inspection
+taxonomy — lives in
+[`evidence/halogen-npu/convert-argv/derivation.md`](../evidence/halogen-npu/convert-argv/derivation.md)
+(Ghidra 12.1.4 pseudocode + 33 live reference probes, 2026-12-29). Sub-usage
+(verbatim, 254 bytes +
 newline, **[RV]** 2026-12-14 re-probe; the v0.20.5 form lacked
 `[--form qad]`, the 0.18.21 form the `--vis`/`--aud` groups):
 
@@ -196,40 +202,83 @@ semantics run **before** any checkpoint inspection.
 | `probe --bogus` | `halogen-npu: --bogus holds no config.json (…same tail…)` — the flag-shaped word is accepted as DIR | 2 **[RV]** |
 | `probe DIR EXTRA` · `probe DIR --vis V` · `probe DIR --name N` · `probe DIR --if-stale` · `probe DIR --fold f --enc e --tok k` · `probe DIR --form` (valueless) · `probe --form qad DIR` | sub-usage above | 1 **[RV]** |
 | `probe DIR --form zz` | `halogen-npu: probe: unknown form zz` — value echoed verbatim, case preserved (`QAD` equally unknown) | 2 **[RV]** |
-| `probe DIR --form qad` | `halogen-npu: DIR: the :qad form is LFM3-1.7B's only` — the LFM3 guard names DIR (no subcommand infix) | 2 **[RV]** |
+| `probe DIR --form qad` | when DIR is **not** an LFM3-marker directory (below): `halogen-npu: DIR: the :qad form is LFM3-1.7B's only` — the LFM3 guard names DIR (no subcommand infix). A marker DIR (config `model_type: "lfm3"`) passes the guard and proceeds into the LFM3 pipeline, refusing at its first deterministic rung on this host **[D]+[RV]** | 2 **[RV]** |
 
-Checkpoint inspection itself is unchanged from the v0.20.5 table (all rows
-re-verified byte-identical on 2026-12-14 **[RV]**): `config.json` = `{}` →
-`halogen-npu: DIR is a unknown checkpoint (model_type unknown); …` (same
-tail); `model_type` `qwen3_dense` / `qwen35_hybrid` → recognised-family
-error, exit 2.
+#### Checkpoint-inspection error taxonomy (derived 2026-12-29)
 
-Note: even a recognised `model_type` exits 2 when the checkpoint lacks the
-weight artefacts the engine expects; the success output format requires a
-real checkpoint and is not observable with the stub library (escalated).
-Other checkpoint error strings **[S]**: `holds no tokenizer.json (the
-model's own tokenizer)`, `is not valid JSON`, `: a guard's chat template on a
-checkpoint without its LM head; …`, `: score.weight is not a [2 to 4096,
-hidden] matrix of bf16 / f16 / f32; …`, `: a moderation model of the 4B size
-is not served; …`, `: a sequence classifier of the 4B size is not served
-yet; …`.
+The inspection (`FUN_00273bf0` lineage, shared by `probe`, the convert walk's
+clean tail and the converters) classifies `<MODEL_DIR>/config.json` as follows;
+every class below is **[D]+[RV]** (decompile + the `s*`/`fam-*`/`b-*` probes of
+2026-12-29, transcripts in
+[`evidence/halogen-npu/convert-argv/live-probes/transcripts.txt`](../evidence/halogen-npu/convert-argv/live-probes/transcripts.txt)):
 
-#### `convert` walker rule [RV]
+| Class | Condition | stderr body (prefix `halogen-npu: `, `\n`-terminated) | Exit | Probe |
+|---|---|---|---|---|
+| missing | `config.json` open fails (no such file) | `{dir} holds no config.json (a Hugging Face checkpoint directory); …tail…` | 2 | `s13`, `s14` |
+| unreadable / unparsable | exists but not readable as text (e.g. a directory), or not a single parseable JSON value (empty, whitespace-only, garbage) | `{dir}/config.json is not valid JSON` — **no tail** | 2 | `fam-junk`, `b-config-is-dir`, `b-empty-file`, `b-whitespace`, `b-convert-junk` |
+| non-object document / no `model_type` | parses to array/string/number/bool, or object without the key | `{dir} is a unknown checkpoint (model_type unknown); …tail…` | 2 | `b-array-doc`, `b-string-doc`, `b-number-doc`, `fam-empty-obj`, `fam-no-model-type` |
+| string `model_type` = `lfm3` | case-sensitive marker (the qad guard's predicate, `FUN_00252210`) | LFM3 pipeline: minimal fixture → `{dir}/config.json: not an LFM3 text config` (stage-1 gates: `layer_types` array + `norm_eps` + `tie_word_embeddings: true` + no `conv_bias`; deeper gates deferred) | 2 | `s5`, `s6`, `s6b` |
+| string `model_type` = other T | | `{dir} is a {T} checkpoint (model_type {T}); …tail…` | 2 | `fam-qwen3-dense`, `fam-qwen35-hybrid`, `fam-lfm3-upper` |
+| number `model_type` | JSON number | echoed as source text: `… is a 5 checkpoint (model_type 5); …` | 2 | `fam-wrong-type` |
+| `true`/`false`/`null`/array/object `model_type` | | rendered **empty**: `… is a  checkpoint (model_type ); …` | 2 | `b-bool-true`, `b-null`, `b-mt-array`, `b-mt-obj` |
+
+#### Flux2-Klein dispatch rows (review attestation 2026-12-29, `f2-*`)
+
+The converter dispatch consults the model_index sniffer (`FUN_00252480`) **before**
+the LFM3 marker and the inspection: a top-level string `"_class_name"` exactly
+equal to `"Flux2KleinPipeline"` (case-sensitive — a lower-case near-miss falls
+through to the inspection, `f2-probe-nearmiss`; unparsable/truncated/nested fail
+closed). A dir carrying **both** markers dispatches Flux2 on both roads
+(`f2-both-markers-*`). The marker's two faces:
+
+| Road | Body | Exit | Attestation |
+|---|---|---|---|
+| bare `probe MARKER` | **stdout** banner `family=flux2 task=image base=flux2-klein-4b sig=d3072.h24x128.b5x20.m9216.c7680` (no inspection; the sig token is witnessed static across mutated junk fields) | 0 | `f2-probe-banner`, `f2-sig-static-junkfields`, `f2-both-markers-probe-banner` |
+| clean convert walk — `transformer/config.json` missing/unreadable | `halogen-npu: cannot open <M>/transformer/config.json` | 2 | `f2-convert-cannot-open`, `f2-convert-tfe-dirpresent-configmissing` |
+| clean convert walk — readable but unparsable transformer config | `halogen-npu: <M>/transformer/config.json is not valid JSON` (no tail — the inspection class re-applied to the transformer path) | 2 | `f2-convert-tf-unparsable` |
+| clean convert walk — any parsable transformer config | `halogen-npu: <M> is not FLUX.2-klein-4B's transformer shape (24 x 128 heads, 5 + 20 blocks, 128 in, 7,680 context)` — `{}` ≡ `5`, so the all-content refusal is the port's documented approximation | 2 | `f2-convert-tf-shape-empty-obj`, `f2-convert-tf-shape-number` |
+| `probe MARKER --form FORM` | the sniffer is invisible on this road: strict-tail validation and the LFM3 guard run first (`qad` guards on the lfm3 marker — passing on both-markers, then the LFM3 pipeline refuses at stage 1) | per tail rule | `f2-probe-form-guard`, `f2-both-markers-probe-form-qad-stage1` |
+
+Promoted fixtures: `crates/cc-halogen-npu/contract-fixtures/flux2-{class-name,near-miss,tf-empty-obj,tf-junk}/`
+(+ five live matrix cases); byte manifest in that directory's README. The converter
+interiors behind a PARSED transformer config remain deferred ("Method and
+limitations").
+
+Parser tolerance **[D]+[RV]**: the first complete JSON value wins and trailing
+content is ignored (`b-trailing`); duplicate top-level keys resolve first-wins
+(`b-dup-keys` — witnessed in the transcripts' review-time attestation appendix,
+alongside the `b-mt-array`/`b-mt-obj` empty-render classes). The `…tail…`
+above is the frozen `MODEL_TAIL` sentence (see the `holds no config.json` row
+of the older tables — unchanged). The full-family success output (`family=…
+task=… base=… sig=…` from a fully valid checkpoint) remains engine-gated; the
+**Flux2-Klein short-circuit, however, IS observable with the stub library and
+no weights** — a bare `probe` on a crafted marker prints the `family=flux2 …`
+banner to stdout, exit 0 (rows above, `f2-*`; the earlier "not observable"
+escalation is hereby retired). Other checkpoint error strings **[S]**
+(inventory, not individually re-probed): `holds no tokenizer.json (the model's own tokenizer)`,
+`: a guard's chat template on a checkpoint without its LM head; …`,
+`: score.weight is not a [2 to 4096, hidden] matrix of bf16 / f16 / f32; …`,
+`: a moderation model of the 4B size is not served; …`,
+`: a sequence classifier of the 4B size is not served yet; …`.
+
+#### `convert` walker rule [RV]+[D]
 
 Needs `MODEL_DIR DEVICES_DIR OUT` (`argc >= 5`) else sub-usage, exit 1.
 The words after OUT are walked left to right:
 
 | Element | Treatment |
 |---|---|
-| `--if-stale` | boolean; consumed |
-| `--name` / `--source` / `--vis` / `--aud` / `--fold` / `--enc` / `--tokenizer` | take one value; a missing value errors naming the flag itself |
-| `--form FORM` | takes one value, validated **inline**: `qad` accepted (the LFM3 guard then fires before the inspection); anything else errors immediately — the leftmost invalid value wins (`--form zz --bogus` reports the form, not the flag). Valueless `--form` errors naming `--form` |
-| any other word (unknown flag **or** bare positional) | `halogen-npu: convert: unknown argument <word>` — names the offending word itself |
+| `--if-stale` | boolean; consumed (sets a sticky accumulator handed to the converters — CLI-invisible on this host **[D]**) |
+| `--name` / `--source` / `--vis` / `--fold` / `--enc` / `--tokenizer` | take one value, consumed **blindly** — an operand that is itself flag-shaped still pairs (`--name --form x y` → `--name` eats `--form`, then `x` surfaces as unknown **[D]+[RV s9]**); a missing value errors naming the flag itself |
+| `--aud` | takes one value, consumed blindly — but the reference **discards** the value (no store slot exists; CLI-neutral quirk **[D]**, corroborated by `s10`) |
+| `--form FORM` | takes one value, validated **inline**: anything but the lowercase `qad` errors immediately — the leftmost invalid value wins (`--form zz --bogus` reports the form, not the flag). `qad` fires the LFM3 guard **here and now**: a non-marker MODEL_DIR ends the walk with the guard body (later words are never seen — `s3`/`s4`), a marker directory latches qad mode and the walk **continues** **[D]**. Valueless `--form` errors naming `--form` |
+| any other word (unknown flag, bare positional, the empty word) | `halogen-npu: convert: unknown argument <word>` — names the offending word itself (`s11` for the empty word) |
 
-Every error above exits 2. After a clean walk: a valid `--form qad` trips
-the LFM3 guard (`halogen-npu: MODEL_DIR: the :qad form is LFM3-1.7B's
-only`); otherwise the checkpoint inspection runs (same errors as `probe`)
-and, on success, the weights stamp is written (O37).
+Every error above exits 2. After a clean walk the checkpoint inspection runs
+(see the taxonomy above — the convert road inherits every class, `s13`/`b-convert-junk`),
+and on success the weights stamp is written (O37). A walk that latched a
+guard-passing `--form qad` reaches the same inspection: the LFM3 branch speaks
+for the pipeline (`s6` ≡ `s5` ≡ `s6b` on a minimal marker fixture).
 
 | Form | stderr | exit |
 |---|---|---|
@@ -237,24 +286,33 @@ and, on success, the weights stamp is written (O37).
 | `convert /nonexistent /nonexistent /nonexistent` | `holds no config.json` error as `probe /nonexistent` | 2 **[RV]** |
 | `convert M D O` + `--name id --source src` / `--if-stale` / `--vis D` / `--aud D` / `--fold f --enc e --tokenizer k` (any order, repeated) | inspection proceeds | 2 (bad DIR) **[RV]** |
 | `convert M D O --form zz` · `--form Qq` | `halogen-npu: convert: unknown form zz` (verbatim, case preserved) | 2 **[RV]** |
-| `convert M D O --form qad` | `halogen-npu: M: the :qad form is LFM3-1.7B's only` | 2 **[RV]** |
-| `convert M D O --form` / `--vis` / `--name` (valueless) · `--bogus` · `extra` | `halogen-npu: convert: unknown argument <word>` | 2 **[RV]** |
+| `convert M D O --form qad` (M not a marker dir) | `halogen-npu: M: the :qad form is LFM3-1.7B's only` — fires **mid-walk**, beating any later word | 2 **[RV s3/s4]** |
+| `convert M D O --form qad` (M **is** a marker dir) | LFM3 pipeline; minimal fixture → `halogen-npu: M/config.json: not an LFM3 text config` | 2 **[RV s6]** |
+| `convert M D O --form` / `--vis` / `--name` (valueless) · `--bogus` · `extra` · `""` | `halogen-npu: convert: unknown argument <word>` | 2 **[RV]** |
 
-#### Divergent shapes (deliberately unsimplified in the port)
+#### Interleaved positional slots (derived 2026-12-29 — retires the old "Divergent shapes" deferral)
 
-The reference fills the first three positional slots with `--`-prefixed
-words **without** value-pairing them, and its slot/quota arithmetic for
-interleaved shapes is not fully characterisable from black-box probes
-alone: `convert --form qad M D O` names `D` unknown-argument, and
-`convert AAAA --form BBBB CCCC DDDD …` names `CCCC`. Relatedly, a
-value-taking flag whose operand word itself looks like a flag (e.g.
-`convert M D O --name --form …`) is consumed blindly by the port as the
-operand — an unevidenced shape the matrix does not assert either. The port
-reproduces
-only the clean three-positionals-then-flags grammar above and diverges on
-those interleavings; the contract matrix does not assert them. Full
-bug-for-bug parity there is a follow-up needing upstream-source (or
-deep-decompile) access — recorded under "Method and limitations".
+The first three words after `convert` **are** MODEL_DIR/DEVICES_DIR/OUT by raw argv
+index — whatever tokens they contain. `--`-prefixed words fill slots silently,
+operands are never value-paired against them, and there is **no slot/quota
+arithmetic anywhere in the handler**; the tail grammar engages only at the fourth
+word **[D** walker entry at `param_2[4]`, `handler-FUN_00299ba0.c`**]**. The two
+black-box puzzles that blocking this depth are thereby solved:
+
+| Invocation | Slot fill | Outcome |
+|---|---|---|
+| `convert --form qad M D O` | M=`--form`, D=`qad`, OUT=`M`; tail=`[D, O]` | `convert: unknown argument D`, exit 2 **[RV s1]** |
+| `convert AAAA --form BBBB CCCC DDDD EEEE` | M=`AAAA`, D=`--form`, OUT=`BBBB`; tail=`[CCCC, …]` | `convert: unknown argument CCCC`, exit 2 **[RV s2]** |
+| `convert M --vis D O` | M=`M`, D=`--vis`, OUT=`D`; tail=`[O]` | `convert: unknown argument O`, exit 2 **[RV s12]** |
+
+Ordering law: errors abort at the **first** violating word; words after it are never
+inspected (`s3`/`s4` vs `s4b`). The formerly "unevidenced" blind-operand family
+(`--name --form …`) is now evidenced (`s9`/`s10` above). The port reproduces all
+of this bug-for-bug (walker + inline guard + raw slots, `crates/cc-halogen-npu/
+src/lib.rs` `convert_tail`/`convert`/`probe_form`); what remains unverifiable on
+this host is the converter interior **behind** a guard-passing directory (shape
+signatures vs hard-coded engine constants, GGUF census, the Flux2-Klein
+`model_index.json` short-circuit) — re-registered under "Method and limitations".
 
 ### `flux noise|taef2|dit|image|enc|edit …` (hidden)
 
@@ -373,7 +431,7 @@ names below as its env surface):
 
 | Code | Meaning | Observed via |
 |---|---|---|
-| 0 | success | `selftest bf16 OUTFILE` **[S]+[D]**; serve/listen success is GPU/XRT-gated |
+| 0 | success | `selftest bf16 OUTFILE` **[S]+[D]**; `probe` on a Flux2-Klein marker prints the family banner and exits 0 [RV review attestation `f2-probe-banner`]; serve/listen success is GPU/XRT-gated |
 | 1 | usage error (main usage), missing `devices.hnpm` / `replay.hnpm`, sub-usage for `flux`/`gemma`/`probe`/`selftest`-missing-kind, `probe`/`convert` missing positionals or a malformed `probe` tail | runtime probes **[RV]** |
 | 2 | sub-usage for `cache`/`tts`/`asr`/`vis encode`, invalid/unusable checkpoint in `probe`/`convert`, `convert` unknown-argument errors, invalid `--form` values and the LFM3 `qad` guard (v0.22.3) | runtime probes **[RV]** |
 | 127 | dynamic-loader failure (missing `libxrt_coreutil.so.2`) — the state of this host without the stub | runtime probe **[RV]** |
@@ -429,9 +487,40 @@ inventory is v0.18.21-era — the v0.22.3 strings were re-captured by the
     themselves (`convert: unknown argument <word>`), `--form` validates
     inline (leftmost invalid value wins), and every shape error exits 2
     **[RV]**.
+12. (2026-12-29 derivation) `convert`'s first three words fill the positional
+    slots by raw argv index — `--`-prefixed words among them silently, no
+    pairing, no quota arithmetic (`convert --form qad M D O` names `D`;
+    `convert AAAA --form BBBB CCCC DDDD EEEE` names `CCCC`) **[D]+[RV
+    s1/s2/s12]**; tail pair operands are consumed blindly even when
+    flag-shaped (`--name --form x y` → `unknown argument x`; `--aud` even
+    discards its operand) **[D]+[RV s9/s10]**.
+13. (2026-12-29 derivation) The `--form qad` LFM3 guard fires **mid-walk**:
+    on a non-marker MODEL_DIR it ends the conversion parse immediately —
+    `convert … --form qad --bogus` prints the guard, never the `--bogus`
+    error — while a marker directory (`config.json` `model_type: "lfm3"`,
+    parsed, top-level, case-sensitive) latches qad mode and the walk
+    continues into the LFM3 pipeline, whose first deterministic rung on this
+    host is `<M>/config.json: not an LFM3 text config` **[D]+[RV
+    s3/s4/s4b/s5/s6/s6b]**.
+14. (2026-12-29 derivation) The checkpoint inspection's error taxonomy is
+    class-complete for the crafted-fixture domain: missing config (with tail),
+    unparsable/unreadable config (`is not valid JSON`, **no tail**),
+    non-object/keyless documents and non-`lfm3` families (echo classes:
+    string verbatim, number as source text, `true`/`null`/composites as the
+    empty token), trailing JSON content tolerated, duplicate top-level keys
+    first-wins **[D]+[RV fam-*/b-*]**.
 
 ## Evidence
 
+- [`evidence/halogen-npu/convert-argv/`](../evidence/halogen-npu/convert-argv/) —
+  **the v0.22.3 convert/probe argv derivation (2026-12-29):** `derivation.md`
+  (reconstructed algorithm, anchors, taxonomy), four canonical REA/Ghidra 12.1.4
+  evidence bundles (`FUN_00299ba0` handler, `FUN_00252210` marker predicate,
+  `FUN_00252480` Flux2 sniffer, `FUN_0027e640` qad pipeline), unpacked pseudocode
+  excerpts and 33 live reference-probe transcripts — plus a review-time attestation
+  appendix (2026-12-29, 15 further probes closing the `b-dup-keys`/`b-mt-*`
+  citation gaps and witnessing the Flux2-Klein dispatch surface, `f2-*`).
+  Retires the "Divergent shapes" deferred depth.
 - [`evidence/halogen-npu/mcp-session.evidence.json`](../evidence/halogen-npu/mcp-session.evidence.json) — REA MCP session export (`open_binary`, `inspect_native_exports` + its `inspect_analysis_view`, `inspect_elf_notes`).
 - [`evidence/halogen-npu/decompile/`](../evidence/halogen-npu/decompile/) — REA CLI + Ghidra 12.1.4 decompilation: `entry-0x13cc30.c`, `main-FUN_0013c2f0.c`, `cli-dispatch-FUN_00170740.c`, `probe-convert-FUN_0022f180.c`, plus `manifest.json` (full export: 3 720 functions, analysis-profile digest `ae80ece8…`).
 - [`evidence/halogen-npu/cli-probes.txt`](../evidence/halogen-npu/cli-probes.txt) — full runtime probe transcript (46 invocations via the stub library, with stdout/stderr/exit codes).
@@ -443,9 +532,12 @@ inventory is v0.18.21-era — the v0.22.3 strings were re-captured by the
   `form-probe/` captures for the `--form` grammar), regenerable by
   re-running the two binaries with `LD_LIBRARY_PATH` pointed at
   [`evidence/halogen-npu/xrt-stub/`](../evidence/halogen-npu/xrt-stub/).
-  The decompilation artefacts above target v0.18.21 and were not re-run
-  for v0.22.3 (out of scope); every contract-relevant **[D]** fact was
-  re-confirmed by these **[RV]** probes.
+  The decompilation artefacts under `decompile/` target v0.18.21; the
+  v0.22.3 **walker region** was decompiled on 2026-12-29 into
+  [`evidence/halogen-npu/convert-argv/`](../evidence/halogen-npu/convert-argv/)
+  (handler `FUN_00299ba0` + three helpers), and every contract-relevant
+  **[D]** fact there is corroborated by the **[RV]** probes in that archive's
+  `live-probes/transcripts.txt`.
 
 ### Method and limitations
 
@@ -477,13 +569,39 @@ inventory is v0.18.21-era — the v0.22.3 strings were re-captured by the
   host** (no XRT): the `RunList` state guards are the port's modelled
   invariants, not reference-evidenced facts, and the slot/ABI modelling
   would need re-validation against a real XRT — recorded as a deferral.
-- **Deferred follow-ups (v0.22.3):** (a) bug-for-bug parity for the
-  reference's interleaved `probe`/`convert` flag shapes (see "Divergent
-  shapes") — needs upstream-source or deep-decompile access; (b) the
-  genuine `--form qad` success path (LFM3-1.7B weights) is unobservable
-  without real weights, so the port mirrors only the guard refusal;
-  (c) the `config.json` fixture-driven inspection cases remain deferred
-  pending `fixtures/` ownership (matrix `deferred` reasons).
+- **Deferred follow-ups (v0.22.3, re-based 2026-12-29):** (a) ~~bug-for-bug
+  parity for the reference's interleaved `probe`/`convert` flag shapes~~
+  **RETIRED** — derived from the Ghidra decompilation of `FUN_00299ba0` and
+  implemented (raw positional slots, blind pair operands, mid-walk qad guard,
+  leftmost-violation ordering); see
+  [`evidence/halogen-npu/convert-argv/derivation.md`](../evidence/halogen-npu/convert-argv/derivation.md)
+  and the spec's "Interleaved positional slots". (b) The genuine `--form qad`
+  **success** path (real LFM3-1.7B weights + a valid QAD-Q4_0 GGUF) remains
+  unobservable; what is now characterised is the guard's *predicate* and the
+  pipeline's first deterministic refusals on crafted marker fixtures
+  (`…/config.json: not an LFM3 text config` — [RV] `s5`/`s6`/`s6b`). The
+  deeper LFM3 gates (shape signatures against the hard-coded engine constants
+  at `UNK_0046d8c8`/`DAT_00463782`, vision-tower dimension exactness,
+  speech-encoder checks, the GGUF census and its `: no GGUF file here (…)` /
+  ` GGUF files (it takes exactly one)` errors) and the converter interiors
+  behind the Flux2-Klein / marker / generic dispatch **past their observable
+  first rungs** are **residual deferrals** — the 2026-12-29 review attested and
+  the port implements the Flux2-Klein façade (banner; `cannot open`;
+  transformer-path `is not valid JSON`; all-content shape refusal) and the LFM3
+  stage-1 gates; the stand-ins past those rungs (stage-1-pass generic family
+  line, all-content shape refusal) are documented approximations, not
+  reference-evidenced behaviours. (c) ~~`config.json`
+  fixture-driven inspection cases remain deferred pending `fixtures/`
+  ownership~~ **RETIRED for the committed classes**: the lane now owns
+  [`crates/cc-halogen-npu/contract-fixtures/`](../../../crates/cc-halogen-npu/contract-fixtures/)
+  (inert text fixtures, `@repo`-referenced, live-compared); classes outside
+  them (e.g. `holds no tokenizer.json`, guard-template, score.weight matrix
+  errors — [S] inventory only) stay deferred as unevidenced beyond strings.
+  New residuals from the derivation: JSON escape-sequence rendering and
+  exotic-parser tolerance (trailing commas, `01`-style numbers, nesting caps)
+  are not independently certified; the stage-1 gate's boolean truthiness for
+  non-`true`/`false` tokens (e.g. numeric `1` for `tie_word_embeddings`) is
+  modelled as strict-bool.
 - Static analysis never observes execution: facts marked **[D]** are
   corroborated by runtime probes where possible.
 - The binary is stripped; `FUN_*` names are Ghidra-derived.

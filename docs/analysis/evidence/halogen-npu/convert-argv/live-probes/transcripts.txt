@@ -1,0 +1,182 @@
+# halogen-npu v0.22.3 convert/probe argv — live reference probes (2026-12-29)
+# Reference: /nix/store/gncmmh5332zygm0my4dbwhblaza48g41-halogen-flash-server-0.22.3/bin/halogen-npu
+# (sha256 98bbef78a8d37b1af64b26ad13c1df2a2dc03b51ecb8f170508caf9d23d5d93f). Executed under
+# env -i + LD_LIBRARY_PATH=docs/analysis/evidence/halogen-npu/xrt-stub (the contract-runner pattern).
+# Fixture dirs live under the same probes/ tree; their config.json contents are listed inline.
+
+== probes/b-array-doc  exit=2
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-shapes/work/probes/b-array-doc is a unknown checkpoint (model_type unknown); the NPU serves fine-tunes of Qwen3.5-0.8B and 4B (decision; the 4B size also as an embedding model), Qwen3-Embedding-0.6B and 4B (embedding), Qwen3-Reranker-0.6B and 4B (rerank) and Qwen3Guard-Gen-0.6B (moderation)
+
+== probes/b-bool-true  exit=2
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-shapes/work/probes/b-bool-true is a  checkpoint (model_type ); the NPU serves fine-tunes of Qwen3.5-0.8B and 4B (decision; the 4B size also as an embedding model), Qwen3-Embedding-0.6B and 4B (embedding), Qwen3-Reranker-0.6B and 4B (rerank) and Qwen3Guard-Gen-0.6B (moderation)
+
+== probes/b-config-is-dir  exit=2
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-shapes/work/probes/b-config-is-dir/config.json is not valid JSON
+
+== probes/b-convert-arr  exit=2
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-shapes/work/probes/b-convert-arr is a unknown checkpoint (model_type unknown); the NPU serves fine-tunes of Qwen3.5-0.8B and 4B (decision; the 4B size also as an embedding model), Qwen3-Embedding-0.6B and 4B (embedding), Qwen3-Reranker-0.6B and 4B (rerank) and Qwen3Guard-Gen-0.6B (moderation)
+
+== probes/b-convert-junk  exit=2
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-shapes/work/probes/b-convert-junk/config.json is not valid JSON
+
+== probes/b-empty-file  exit=2
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-shapes/work/probes/b-empty-file/config.json is not valid JSON
+
+== probes/b-null  exit=2
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-shapes/work/probes/b-null is a  checkpoint (model_type ); the NPU serves fine-tunes of Qwen3.5-0.8B and 4B (decision; the 4B size also as an embedding model), Qwen3-Embedding-0.6B and 4B (embedding), Qwen3-Reranker-0.6B and 4B (rerank) and Qwen3Guard-Gen-0.6B (moderation)
+
+== probes/b-number-doc  exit=2
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-shapes/work/probes/b-number-doc is a unknown checkpoint (model_type unknown); the NPU serves fine-tunes of Qwen3.5-0.8B and 4B (decision; the 4B size also as an embedding model), Qwen3-Embedding-0.6B and 4B (embedding), Qwen3-Reranker-0.6B and 4B (rerank) and Qwen3Guard-Gen-0.6B (moderation)
+
+== probes/b-string-doc  exit=2
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-shapes/work/probes/b-string-doc is a unknown checkpoint (model_type unknown); the NPU serves fine-tunes of Qwen3.5-0.8B and 4B (decision; the 4B size also as an embedding model), Qwen3-Embedding-0.6B and 4B (embedding), Qwen3-Reranker-0.6B and 4B (rerank) and Qwen3Guard-Gen-0.6B (moderation)
+
+== probes/b-trailing  exit=2
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-shapes/work/probes/b-trailing is a qwen3_dense checkpoint (model_type qwen3_dense); the NPU serves fine-tunes of Qwen3.5-0.8B and 4B (decision; the 4B size also as an embedding model), Qwen3-Embedding-0.6B and 4B (embedding), Qwen3-Reranker-0.6B and 4B (rerank) and Qwen3Guard-Gen-0.6B (moderation)
+
+== probes/b-whitespace  exit=2
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-shapes/work/probes/b-whitespace/config.json is not valid JSON
+
+== probes/fam-empty-obj  exit=2
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-shapes/work/probes/fam-empty-obj is a unknown checkpoint (model_type unknown); the NPU serves fine-tunes of Qwen3.5-0.8B and 4B (decision; the 4B size also as an embedding model), Qwen3-Embedding-0.6B and 4B (embedding), Qwen3-Reranker-0.6B and 4B (rerank) and Qwen3Guard-Gen-0.6B (moderation)
+
+== probes/fam-junk  exit=2
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-shapes/work/probes/fam-junk/config.json is not valid JSON
+
+== probes/fam-lfm3-upper  exit=2
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-shapes/work/probes/fam-lfm3-upper is a LFM3 checkpoint (model_type LFM3); the NPU serves fine-tunes of Qwen3.5-0.8B and 4B (decision; the 4B size also as an embedding model), Qwen3-Embedding-0.6B and 4B (embedding), Qwen3-Reranker-0.6B and 4B (rerank) and Qwen3Guard-Gen-0.6B (moderation)
+
+== probes/fam-no-model-type  exit=2
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-shapes/work/probes/fam-no-model-type is a unknown checkpoint (model_type unknown); the NPU serves fine-tunes of Qwen3.5-0.8B and 4B (decision; the 4B size also as an embedding model), Qwen3-Embedding-0.6B and 4B (embedding), Qwen3-Reranker-0.6B and 4B (rerank) and Qwen3Guard-Gen-0.6B (moderation)
+
+== probes/fam-qwen3-dense  exit=2
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-shapes/work/probes/fam-qwen3-dense is a qwen3_dense checkpoint (model_type qwen3_dense); the NPU serves fine-tunes of Qwen3.5-0.8B and 4B (decision; the 4B size also as an embedding model), Qwen3-Embedding-0.6B and 4B (embedding), Qwen3-Reranker-0.6B and 4B (rerank) and Qwen3Guard-Gen-0.6B (moderation)
+
+== probes/fam-qwen35-hybrid  exit=2
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-shapes/work/probes/fam-qwen35-hybrid is a qwen35_hybrid checkpoint (model_type qwen35_hybrid); the NPU serves fine-tunes of Qwen3.5-0.8B and 4B (decision; the 4B size also as an embedding model), Qwen3-Embedding-0.6B and 4B (embedding), Qwen3-Reranker-0.6B and 4B (rerank) and Qwen3Guard-Gen-0.6B (moderation)
+
+== probes/fam-wrong-type  exit=2
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-shapes/work/probes/fam-wrong-type is a 5 checkpoint (model_type 5); the NPU serves fine-tunes of Qwen3.5-0.8B and 4B (decision; the 4B size also as an embedding model), Qwen3-Embedding-0.6B and 4B (embedding), Qwen3-Reranker-0.6B and 4B (rerank) and Qwen3Guard-Gen-0.6B (moderation)
+
+== probes/s1-interleave-form-qad  exit=2
+   stderr: halogen-npu: convert: unknown argument D
+
+== probes/s10-aud-eats-ifstale  exit=2
+   stderr: halogen-npu: M holds no config.json (a Hugging Face checkpoint directory); the NPU serves fine-tunes of Qwen3.5-0.8B and 4B (decision; the 4B size also as an embedding model), Qwen3-Embedding-0.6B and 4B (embedding), Qwen3-Reranker-0.6B and 4B (rerank) and Qwen3Guard-Gen-0.6B (moderation)
+
+== probes/s11-empty-word  exit=2
+   stderr: halogen-npu: convert: unknown argument 
+
+== probes/s12-vis-as-devices-slot  exit=2
+   stderr: halogen-npu: convert: unknown argument O
+
+== probes/s13-clean-nonexistent  exit=2
+   stderr: halogen-npu: /nonexistent holds no config.json (a Hugging Face checkpoint directory); the NPU serves fine-tunes of Qwen3.5-0.8B and 4B (decision; the 4B size also as an embedding model), Qwen3-Embedding-0.6B and 4B (embedding), Qwen3-Reranker-0.6B and 4B (rerank) and Qwen3Guard-Gen-0.6B (moderation)
+
+== probes/s14-probe-bogus  exit=2
+   stderr: halogen-npu: --bogus holds no config.json (a Hugging Face checkpoint directory); the NPU serves fine-tunes of Qwen3.5-0.8B and 4B (decision; the 4B size also as an embedding model), Qwen3-Embedding-0.6B and 4B (embedding), Qwen3-Reranker-0.6B and 4B (rerank) and Qwen3Guard-Gen-0.6B (moderation)
+
+== probes/s15-probe-form-zz  exit=2
+   stderr: halogen-npu: probe: unknown form zz
+
+== probes/s2-interleave-aaaa  exit=2
+   stderr: halogen-npu: convert: unknown argument CCCC
+
+== probes/s3-qad-then-bogus  exit=2
+   stderr: halogen-npu: /nonexistent: the :qad form is LFM3-1.7B's only
+
+== probes/s4-qad-then-form-zz  exit=2
+   stderr: halogen-npu: /nonexistent: the :qad form is LFM3-1.7B's only
+
+== probes/s4b-bogus-then-qad  exit=2
+   stderr: halogen-npu: convert: unknown argument --bogus
+
+== probes/s5-probe-lfm3-rung1  exit=2
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-shapes/work/probes/lfm3-min/config.json: not an LFM3 text config
+
+== probes/s6-convert-lfm3-qad  exit=2
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-shapes/work/probes/lfm3-min/config.json: not an LFM3 text config
+
+== probes/s6b-probe-lfm3-plain  exit=2
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-shapes/work/probes/lfm3-min/config.json: not an LFM3 text config
+
+== probes/s9-name-eats-form  exit=2
+   stderr: halogen-npu: convert: unknown argument x
+
+
+# ---------------------------------------------------------------------------------
+# REVIEW ATTESTATIONS (2026-12-29, adversarial review session — blocks below are
+# NOT part of the lane's original 33 and are appended, never edited in place).
+# Purpose: (1) close three [RV] citations (b-dup-keys, b-mt-array, b-mt-obj) made
+# by derivation.md / spec / code comments whose transcripts were never archived;
+# (2) witness the Flux2-Klein dispatch surface the review found UNPORTED (the
+# `f2-*` series). Method identical to the originals: env -i +
+# LD_LIBRARY_PATH=docs/analysis/evidence/halogen-npu/xrt-stub, reference
+# /nix/store/gncmmh5332zygm0my4dbwhblaza48g41-halogen-flash-server-0.22.3/bin/halogen-npu
+# (sha256 98bbef78…d5d93f). Scratch fixtures live under
+# .tmp/npu-review/witness/ (regenerable; contents listed inline per block). Each
+# f2 probe's reference output was ALSO diffed against the patched subject binary
+# (byte-equal after the review's port fix — see the review report).
+# ---------------------------------------------------------------------------------
+
+== probes/b-dup-keys  exit=2
+   cfg: {"model_type": "qwen3_dense", "model_type": "lfm3"}   (dup top-level keys)
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-review/witness/b-dup-keys is a qwen3_dense checkpoint (model_type qwen3_dense); the NPU serves fine-tunes of Qwen3.5-0.8B and 4B (decision; the 4B size also as an embedding model), Qwen3-Embedding-0.6B and 4B (embedding), Qwen3-Reranker-0.6B and 4B (rerank) and Qwen3Guard-Gen-0.6B (moderation)
+
+== probes/b-mt-array  exit=2
+   cfg: {"model_type": [1]}
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-review/witness/b-mt-array is a  checkpoint (model_type ); the NPU serves fine-tunes of Qwen3.5-0.8B and 4B (decision; the 4B size also as an embedding model), Qwen3-Embedding-0.6B and 4B (embedding), Qwen3-Reranker-0.6B and 4B (rerank) and Qwen3Guard-Gen-0.6B (moderation)
+
+== probes/b-mt-obj  exit=2
+   cfg: {"model_type": {}}
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-review/witness/b-mt-obj is a  checkpoint (model_type ); the NPU serves fine-tunes of Qwen3.5-0.8B and 4B (decision; the 4B size also as an embedding model), Qwen3-Embedding-0.6B and 4B (embedding), Qwen3-Reranker-0.6B and 4B (rerank) and Qwen3Guard-Gen-0.6B (moderation)
+
+== probes/f2-probe-banner  exit=0
+   cfg: model_index.json={"_class_name": "Flux2KleinPipeline"}  (no config.json)
+   stdout: family=flux2 task=image base=flux2-klein-4b sig=d3072.h24x128.b5x20.m9216.c7680
+   (stdout-terminated newline; stderr empty — the bare-probe sniffer short-circuit)
+
+== probes/f2-probe-nearmiss  exit=2
+   cfg: model_index.json={"_class_name": "flux2kleinpipeline"}   (case near-miss)
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-review/witness/flux2-nearmiss holds no config.json (a Hugging Face checkpoint directory); the NPU serves fine-tunes of Qwen3.5-0.8B and 4B (decision; the 4B size also as an embedding model), Qwen3-Embedding-0.6B and 4B (embedding), Qwen3-Reranker-0.6B and 4B (rerank) and Qwen3Guard-Gen-0.6B (moderation)
+
+== probes/f2-probe-form-guard  exit=2
+   argv: probe <flux2-sniff> --form qad   (the --form road ignores the sniffer; LFM3 guard names the dir)
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-review/witness/flux2-sniff: the :qad form is LFM3-1.7B's only
+
+== probes/f2-sig-static-junkfields  exit=0
+   cfg: model_index.json={"_class_name": "Flux2KleinPipeline", "zzz": [1,2,3], "note": "anything"}
+   stdout: family=flux2 task=image base=flux2-klein-4b sig=d3072.h24x128.b5x20.m9216.c7680
+   (banner unchanged with junked extra fields — the sig token is witnessed static)
+
+== probes/f2-convert-cannot-open  exit=2
+   argv: convert <flux2-sniff> /nonexistent /nonexistent   (clean walk; sniffer outranks the inspection)
+   stderr: halogen-npu: cannot open /home/jay/dev/personal/cold-cathode/.tmp/npu-review/witness/flux2-sniff/transformer/config.json
+
+== probes/f2-convert-tfe-dirpresent-configmissing  exit=2
+   cfg: flux2 marker + transformer/ dir present but empty
+   stderr: halogen-npu: cannot open /home/jay/dev/personal/cold-cathode/.tmp/npu-review/witness/flux2-tfe/transformer/config.json
+
+== probes/f2-convert-tf-unparsable  exit=2
+   cfg: flux2 marker + transformer/config.json="not json"
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-review/witness/flux2-tfj/transformer/config.json is not valid JSON
+
+== probes/f2-convert-tf-shape-empty-obj  exit=2
+   cfg: flux2 marker + transformer/config.json={}
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-review/witness/flux2-tf is not FLUX.2-klein-4B's transformer shape (24 x 128 heads, 5 + 20 blocks, 128 in, 7,680 context)
+
+== probes/f2-convert-tf-shape-number  exit=2
+   cfg: flux2 marker + transformer/config.json=5
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-review/witness/flux2-tfj is not FLUX.2-klein-4B's transformer shape (24 x 128 heads, 5 + 20 blocks, 128 in, 7,680 context)
+
+== probes/f2-both-markers-probe-banner  exit=0
+   cfg: model_index.json=flux2 marker AND config.json={"model_type": "lfm3"}
+   stdout: family=flux2 task=image base=flux2-klein-4b sig=d3072.h24x128.b5x20.m9216.c7680
+
+== probes/f2-both-markers-convert-cannot-open  exit=2
+   argv: convert <both-markers> /nonexistent /nonexistent   (sniffer outranks the LFM3 marker on the convert road too)
+   stderr: halogen-npu: cannot open /home/jay/dev/personal/cold-cathode/.tmp/npu-review/witness/flux2-plus-lfm3/transformer/config.json
+
+== probes/f2-both-markers-probe-form-qad-stage1  exit=2
+   argv: probe <both-markers> --form qad   (guard passes — the dir IS an lfm3 marker — and the LFM3 pipeline refuses at stage 1)
+   stderr: halogen-npu: /home/jay/dev/personal/cold-cathode/.tmp/npu-review/witness/flux2-plus-lfm3/config.json: not an LFM3 text config

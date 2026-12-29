@@ -17,10 +17,17 @@
 # the stub is inert for the Rust subject (its deps resolve via RUNPATH).
 #
 # Ground truth: docs/analysis/evidence/halogen-npu/cli-probes.txt (46 captured
-# invocations) plus the Phase 4 re-probe of every live case below, and the
+# invocations) plus the Phase 4 re-probe of every live case below, the
 # v0.22.3 re-probe of 2026-12-14 (every argument shape re-captured from the
 # v0.20.5 and v0.22.3 store binaries under the rebuilt xrt-stub — the only
-# drift is the probe/convert sub-grammar; see the spec's "Baseline change").
+# drift is the probe/convert sub-grammar; see the spec's "Baseline change"),
+# and the 2026-12-29 convert-argv derivation (Ghidra decompilation of
+# FUN_00299ba0 + 33 live probes; docs/analysis/evidence/halogen-npu/
+# convert-argv/) covering the interleaved shapes, the mid-walk qad guard and
+# the inspection taxonomy — plus the review-time attestation appendix of that
+# archive's transcripts (`b-dup-keys`, `b-mt-array`, `b-mt-obj` and the
+# `f2-*` Flux2-Klein probes) witnessing the classes the original 33 left
+# uncited.
 
 # ---------------------------------------------------------------------------
 # top-level usage — main usage to stderr, exit 1 (no --help/--version handler)
@@ -223,26 +230,23 @@ env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
 [[case]]
 name = "probe-config-empty"
 mode = "probe"
-spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): checkpoint inspection (config.json {} row, is a unknown checkpoint exit 2)"
-args = ["probe", "@tmp/npu-fake-model-empty"]
-deferred = true
-reason = "needs a fixture dir containing config.json {}; @tmp tokens are not created by the harness and fixtures/ is owned by cc-contract-tests"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): checkpoint-inspection taxonomy (non-object/keyless row — `is a unknown checkpoint (model_type unknown)`, exit 2; derived 2026-12-29, probe fam-empty-obj)"
+args = ["probe", "@repo/crates/cc-halogen-npu/contract-fixtures/empty-obj"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
 
 [[case]]
 name = "probe-config-qwen3-dense"
 mode = "probe"
-spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): checkpoint inspection (config.json model_type qwen3_dense row, exit 2)"
-args = ["probe", "@tmp/npu-fake-model-qwen3-dense"]
-deferred = true
-reason = "needs a fixture dir containing config.json; fixtures/ is owned by cc-contract-tests"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): checkpoint-inspection taxonomy (string-family echo row — `is a qwen3_dense checkpoint (model_type qwen3_dense)`, exit 2; derived 2026-12-29, probe fam-qwen3-dense)"
+args = ["probe", "@repo/crates/cc-halogen-npu/contract-fixtures/qwen3-dense"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
 
 [[case]]
 name = "probe-config-qwen35-hybrid"
 mode = "probe"
-spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): checkpoint inspection (config.json model_type qwen35_hybrid row, exit 2)"
-args = ["probe", "@tmp/npu-fake-model-qwen35-hybrid"]
-deferred = true
-reason = "needs a fixture dir containing config.json; fixtures/ is owned by cc-contract-tests"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): checkpoint-inspection taxonomy (string-family echo row, second token; derived 2026-12-29, probe fam-qwen35-hybrid)"
+args = ["probe", "@repo/crates/cc-halogen-npu/contract-fixtures/qwen35-hybrid"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
 
 # ---------------------------------------------------------------------------
 # v0.22.3 probe/convert sub-grammar — new observable paths (spec "Baseline
@@ -510,4 +514,180 @@ name = "cache-ecopy"
 mode = "cache"
 spec = "Flag tables — cache (cache ecopy row, cache usage exit 2)"
 args = ["cache", "ecopy"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+# ---------------------------------------------------------------------------
+# interleaved shapes + mid-walk qad guard + inspection taxonomy — derived
+# 2026-12-29 from the Ghidra decompilation of FUN_00299ba0 (see
+# docs/analysis/evidence/halogen-npu/convert-argv/derivation.md); every case
+# below was live-probed against the v0.22.3 reference under the xrt-stub
+# (transcripts s1–s15 / fam-* / b-* in that archive's live-probes/).
+# ---------------------------------------------------------------------------
+
+[[case]]
+name = "convert-slot-one-flag-word"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): interleaved positional slots (raw argv indices — `convert --form qad M D O` fills M/D/OUT verbatim and the tail walks [D, O] → unknown argument D); Observed behaviours #12"
+args = ["convert", "--form", "qad", "M", "D", "O"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "convert-slot-two-flag-word"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): interleaved positional slots (`convert AAAA --form BBBB CCCC DDDD EEEE` names CCCC — the fourth word, not the flag inside a slot); Observed behaviours #12"
+args = ["convert", "AAAA", "--form", "BBBB", "CCCC", "DDDD", "EEEE"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "convert-devices-slot-flag"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): interleaved positional slots (a flag-shaped DEVICES_DIR raises nothing; the bare tail word O errors); Observed behaviours #12"
+args = ["convert", "M", "--vis", "D", "O"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "convert-qad-guard-precedes-later-words"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): convert walker rule (the --form qad LFM3 guard fires MID-WALK: `--form qad --bogus` prints the guard naming MODEL_DIR, never the --bogus error); Observed behaviours #13"
+args = ["convert", "/nonexistent", "/nonexistent", "/nonexistent", "--form", "qad", "--bogus"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "convert-qad-guard-precedes-second-form"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): convert walker rule (first qad wins — the guard ends the walk before a later invalid --form value is seen); Observed behaviours #13"
+args = ["convert", "/nonexistent", "/nonexistent", "/nonexistent", "--form", "qad", "--form", "zz"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "convert-leftmost-violation-wins"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): convert walker rule (leftmost-violation ordering the other way: --bogus before the qad arm → unknown argument --bogus)"
+args = ["convert", "/nonexistent", "/nonexistent", "/nonexistent", "--bogus", "--form", "qad"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "convert-blind-pairing-name-eats-flag"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): convert walker rule (pair operands are consumed blindly — --name eats --form, then the bare x surfaces as unknown argument x); Observed behaviours #12"
+args = ["convert", "/nonexistent", "/nonexistent", "/nonexistent", "--name", "--form", "x", "y"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "convert-blind-pairing-source-eats-vis"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): convert walker rule (--source swallows the flag-shaped --vis operand; the clean walk then inspects MODEL_DIR → holds no config.json, exit 2)"
+args = ["convert", "/nonexistent", "/nonexistent", "/nonexistent", "--source", "--vis"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "convert-aud-pair-consumed"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): convert walker rule (--aud consumes its operand — the reference discards the value, a CLI-neutral quirk; the clean walk inspects MODEL_DIR)"
+args = ["convert", "/nonexistent", "/nonexistent", "/nonexistent", "--aud", "--if-stale"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "convert-empty-tail-word"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): convert walker rule (the empty word errors naming itself — `unknown argument ` with the trailing space); Observed behaviours #12"
+args = ["convert", "/nonexistent", "/nonexistent", "/nonexistent", ""]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "probe-lfm3-marker-plain"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): checkpoint-inspection taxonomy (string model_type `lfm3` row — the LFM3 pipeline's stage-1 refusal `…/config.json: not an LFM3 text config`, exit 2; probe s6b)"
+args = ["probe", "@repo/crates/cc-halogen-npu/contract-fixtures/lfm3-minimal"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "probe-lfm3-marker-qad"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): probe tail rule (--form qad on a MARKER dir passes the guard and proceeds into the LFM3 pipeline — byte-identical stage-1 refusal to the plain road; probe s5 ≡ s6b)"
+args = ["probe", "@repo/crates/cc-halogen-npu/contract-fixtures/lfm3-minimal", "--form", "qad"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "convert-lfm3-marker-qad"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): convert walker rule (guard-passing --form qad latches and the walk continues; post-walk the LFM3 inspection branch speaks — same stage-1 refusal; probe s6)"
+args = ["convert", "@repo/crates/cc-halogen-npu/contract-fixtures/lfm3-minimal", "/nonexistent", "/nonexistent", "--form", "qad"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "probe-junk-config-not-valid-json"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): checkpoint-inspection taxonomy (unreadable/unparsable row — `…/config.json is not valid JSON` with NO tail, exit 2; probe fam-junk)"
+args = ["probe", "@repo/crates/cc-halogen-npu/contract-fixtures/junk-config"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "probe-empty-config-not-valid-json"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): checkpoint-inspection taxonomy (empty file → the same not-valid-JSON class; probe b-empty-file)"
+args = ["probe", "@repo/crates/cc-halogen-npu/contract-fixtures/empty-config"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "convert-junk-config-inherits-taxonomy"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): checkpoint-inspection taxonomy (the convert road inherits every inspection class — not-valid-JSON on a clean walk; probe b-convert-junk)"
+args = ["convert", "@repo/crates/cc-halogen-npu/contract-fixtures/junk-config", "/nonexistent", "/nonexistent"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "probe-scalar-model-type-empty-render"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): checkpoint-inspection taxonomy (non-string scalar model_type renders as the empty token — `is a  checkpoint (model_type )`; probes b-bool-true/b-null/b-mt-array/b-mt-obj)"
+args = ["probe", "@repo/crates/cc-halogen-npu/contract-fixtures/bool-model-type"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "probe-number-model-type-echo"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): checkpoint-inspection taxonomy (a number model_type echoes its source text — `is a 5 checkpoint (model_type 5)`; probe fam-wrong-type)"
+args = ["probe", "@repo/crates/cc-halogen-npu/contract-fixtures/number-model-type"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+# ---------------------------------------------------------------------------
+# Flux2-Klein dispatch (review-attested 2026-12-29, transcripts appendix
+# `f2-*`; sniffer outranks the LFM3 marker on the bare-probe and clean-walk
+# roads, while the probe --form road ignores it — see the spec's "Flux2-Klein
+# dispatch" rows)
+# ---------------------------------------------------------------------------
+
+[[case]]
+name = "probe-flux2-class-name-banner"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): Flux2-Klein dispatch (bare probe on a Flux2KleinPipeline marker prints the stdout family banner `family=flux2 task=image base=flux2-klein-4b sig=…` and exits 0 — no inspection; attested f2-probe-banner)"
+args = ["probe", "@repo/crates/cc-halogen-npu/contract-fixtures/flux2-class-name"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "probe-flux2-near-miss-case-sensitive"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): Flux2-Klein dispatch (a lower-case class name is NOT the marker — the near-miss falls through to the inspection's holds-no-config.json class, exit 2; attested f2-probe-nearmiss)"
+args = ["probe", "@repo/crates/cc-halogen-npu/contract-fixtures/flux2-near-miss"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "convert-flux2-transformer-missing-cannot-open"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): Flux2-Klein dispatch (clean convert walk on a marker runs the transformer ladder: absent transformer/config.json → `halogen-npu: cannot open <M>/transformer/config.json`, exit 2; attested f2-transformer-ladder)"
+args = ["convert", "@repo/crates/cc-halogen-npu/contract-fixtures/flux2-class-name", "/nonexistent", "/nonexistent"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "convert-flux2-transformer-unparsable-not-valid-json"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): Flux2-Klein dispatch (a readable-but-unparsable transformer config reuses the inspection's not-valid-JSON class AGAINST THE TRANSFORMER PATH, no tail, exit 2; attested f2-transformer-ladder)"
+args = ["convert", "@repo/crates/cc-halogen-npu/contract-fixtures/flux2-tf-junk", "/nonexistent", "/nonexistent"]
+env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
+
+[[case]]
+name = "convert-flux2-transformer-shape-refusal"
+mode = "probe"
+spec = "Flag tables — probe/convert (v0.22.3 sub-grammar): Flux2-Klein dispatch (ANY parsable transformer config is refused by the shape gate on this host — `{dir} is not FLUX.2-klein-4B's transformer shape (…)`, exit 2; witnessed `{}` ≡ `5`; the all-content refusal is the documented approximation; attested f2-transformer-ladder)"
+args = ["convert", "@repo/crates/cc-halogen-npu/contract-fixtures/flux2-tf-empty-obj", "/nonexistent", "/nonexistent"]
 env = { LD_LIBRARY_PATH = "@repo/docs/analysis/evidence/halogen-npu/xrt-stub" }
