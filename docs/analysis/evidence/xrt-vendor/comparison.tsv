@@ -1,0 +1,6 @@
+comparison	case	after_rc	before_rc	stdout_equal	stderr_equal
+cross-version:0.22.3-real_vs_0.26.0-real	listen-nonexistent	1	1	true	false
+cross-version:0.22.3-real_vs_0.26.0-real	serve-nonexistent	1	1	true	false
+SUMMARY	0.22.3:stub_vs_real	0/63 cases differ			
+SUMMARY	0.26.0:stub_vs_real	0/63 cases differ			
+SUMMARY	cross-version:0.22.3-real_vs_0.26.0-real	2/63 cases differ			
