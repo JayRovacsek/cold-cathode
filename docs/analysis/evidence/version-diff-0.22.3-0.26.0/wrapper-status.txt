@@ -1,0 +1,40 @@
+# wrapper-status.txt -- wrappers, dockerfiles and image metadata at round 1
+
+## Neither tag ships a wrapper script or Dockerfile
+
+Exhaustive find: no bin/wrapper*, no Dockerfile*, no .containerfile in either tree.
+Same standing as the 0.20.5->0.22.3 round: the wrapper is package/image-internal, so
+wrapper.diff-class comparisons are PENDING-ROUND-2 (nix-wrapper pair + image Env/Labels slot).
+
+## What IS visible at source level
+
+docker-compose.yml / docker-compose.npu.yml: image-tag-only changes (compose.diff, +4/-4 total).
+Services, env keys and topology identical between tags -- NO new compose-level environment.
+
+Image publication coordinates (README/AGENTS/TP-notices at v0.26.0):
+  ghcr.io/peonist-ai/halogen-flash-server:0.26.0   (canonical; THIRD-PARTY-NOTICES "Image:" line)
+The 0.22.3 round's record of "docker.io/library/halogen-flash-server:0.22.3" is that round's
+LOCAL mirror artefact name, not an upstream registry claim; upstream slug was never published as
+docker.io/library/*. Note for round 2: prefer ghcr coordinates when pulling the NEW image for
+comparison, and remember the old image's OCI revision label (e1a9453a7f11) did NOT equal the tag
+commit (e0e3eb03) -- see PROVENANCE.md.
+
+Release metadata (website/release.json, release-json.diff):
+  version 0.26.0, release_date 2026-12-28 (tag object stamped 2026-12-29T02:35:04Z, tagger
+  wenis <wenis@users.noreply.github.com>, UNSIGNED, tag object f58e6b22 -> commit 7eb2e888).
+  Patch-notes carousel carries entries 0.26.0 back to 0.23.5; the full narrative lives in
+  CHANGELOG.md (sliced here).
+
+GHCR digests: NOT retrievable anonymously in this environment (registry API requires bearer
+token negotiation beyond webfetch's header support; GitHub packages UI 404s anonymously).
+Round-2 owner: attempt `crane manifest`/skopeo-or-nix fetch WITH credentials if available;
+otherwise record ABSENT and lean on the built-from-tag package provenance (sibling nix-wizard
+outputs + our sha256s) as the durable identity anchor. Recorded as a KNOWN GAP, not a blocker.
+
+Wrapper-relevant ENVIRONMENT facts implied by the entrypoint (for R2 spot-checks of the built
+wrapper's exports): HALOGEN_IMAGE_ENGINES membership now spans at least
+{flash_next qwen4a3 dense27 loom}? -- NOT provable from tags: loom dispatch bypasses geometry
+membership entirely (loom_package short-circuits need_ckpt BEFORE engine_for_checkpoint, and
+engine_bin()/engine_argv() pick /usr/local/bin/flash_serve-loom independently of ENGINE_GEOM).
+Expect the wrapper to keep exporting the three legacy geometries plus VERSION strings;
+PENDING-ROUND-2 confirm against the built package wrapper script.

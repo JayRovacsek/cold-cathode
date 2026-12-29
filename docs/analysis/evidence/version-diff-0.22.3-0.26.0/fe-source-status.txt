@@ -1,0 +1,56 @@
+# fe-source-status.txt -- Python front-end: what round 1 CAN and CANNOT say from the tags alone
+
+## Shipped-module inventory is NOT in the repo
+
+Neither tag ships `serve_api.py`, `npu_api.py`, `request_records.py`, `agent_guard.py`,
+`halogen_tools.py`, `tool_parse.py`, `ht_hgn_ref.py`, `lora_to_hgn.py`, `npu_sets.py`,
+`guard_bridge.py`, `npu_guard_stream.py` (the thirteen-module `share/halogen/tools/` set of the
+0.20.5->0.22.3 round). The repo's `tools/` directory holds only bench/doc tooling, and those three
+data-bearing files are BYTE-IDENTICAL across tags (md5s in tree-compare.txt).
+=> Byte-level py-diffstat, routes-*.txt, defs-*.txt, cli-token scrapes: PENDING-ROUND-2
+   (slot them per ROUND2-SLOTS.md once the built 0.26.0 package path is relayed).
+
+## Contract surface deltas evidenced from CHANGELOG/docs WITHIN the 0.22.3..0.26.0 window
+
+(changelog-0.22.4-to-0.26.0.md section refs; docs-api.diff; all byte-confirmation deferred to R2)
+
+Routes ADDRESSED by the bump (evidence: CHANGELOG 0.25.0 Loom-opening entry; loom.md
+"Audio, image and 3D packages" table):
+  POST /v1/audio/speech                 (Loom speech/music/sound-effect packages)
+  POST /v1/audio/transcriptions         (Loom recognition packages)
+  POST /v1/images/generations           (Loom image packages)
+  POST /v1/images/edits                 (ditto)
+  POST /v1/3d/generations               (Loom mesh packages; multi-picture cameras in 0.26.0)
+  POST /v1/audio/voices, /v1/audio/voices/remove   (conditional on a package declaring voice_upload)
+These are ROUTE-SURFACE facts for the cc-flash-serve contract matrix; handler internals stay
+deliver-via-bump per the R4 vendored-data doctrine.
+
+Semantics that changed on EXISTING routes (each a refusal-parity or probe-parity target):
+  /health        -- `busy` is true whenever ANY request is in flight (was: only when every slot
+                     taken; 0.23.0). Loom programs additionally report kv_cache="loom",
+                     kv_pool_positions=<program pool>, version.match=false, server_defaults.
+                     Render-limit breaches (HALOGEN_IMAGE_RENDER_LIMIT_S 600 / MESH 3600 +
+                     10s-per-step) mark the engine unresponsive and STOP the container.
+  /slots         -- enriched per-slot fields (docs-api.diff): is_processing on every slot;
+                     n_decoded/n_remain/n_past busy-only; n_prompt_tokens_processed/_cache.
+  /metrics       -- counters MOVE WHILE a request runs (#307 fixed in 0.23.0, docs/codex.md line);
+                     new halogen: counters (schema_enums_degraded_total 0.23.0;
+                     schema_keywords_unenforced_total 0.23.3; cache/disk/pool/slots family 0.23.3).
+  /v1/messages/count_tokens -- made to WORK on Loom programs 0.23.12 (route pre-existed).
+  Every route, uniform over-prompt refusal wording (0.25.0, #344).
+  Streaming: long Loom prompts open the stream before first token; client disconnect STOPS work
+   (vs halogen-native engines where RETRY_GRACE pauses -- loom.md Known limits, 0.26.0 window).
+Error-path additions at the LAUNCHER edge with FE-facing consequences: the eleven hard refusals
+catalogued in refusal-wordings-0.26.0.txt CATEGORY A (GGUF arch/geom gate, drafter-mode gates,
+Loom id/slot gates).
+
+## Cross-reference to the previous round
+
+The certified v0.22.3 baseline was itself built from the SHIPPED IMAGE entrypoint, which carried a
+model_sampling_defaults hoist ABSENT from tag v0.22.3 (previous round evidence:
+entrypoint.diff L572 of version-diff-0.20.5-0.22.3; tag grep here: zero hits for "samples with
+its card's settings" outside docs/CHANGELOG). Cold-cathode's own cc-launcher implements NO
+sampling-default injection (grep: HALOGEN_TEMPERATURE appears only in the FE-unset list,
+crates/cc-launcher/src/lib.rs L250), matching the TAG reading. The 0.26.0 tag now hoists it into
+the launcher legitimately. Round 2 must re-anchor baseline-vs-target on consistent sides
+(package-from-tag both sides preferred; see PROVENANCE.md "tag vs shipped-artifact" note).

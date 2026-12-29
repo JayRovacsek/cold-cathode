@@ -1,0 +1,43 @@
+# healthcheck-status.txt -- the healthcheck artefact at round 1, and its contractual neighbours
+
+## Round 1 finding: no healthcheck script exists in EITHER tag
+
+Verified by exhaustive find on both clones: neither tree contains bin/halogen-healthcheck,
+deploy/healthcheck* or any probe script. Consistent with the 0.20.5->0.22.3 round, where the
+script lived only inside shipped artefacts (nix package bin/ + image /usr/local/bin/), and our
+cc-halogen-healthcheck crate re-based ITSELF onto the v0.22.3 shipped copy
+(commit 4985193). => Byte-diff of halogen-healthcheck: PENDING-ROUND-2 (slot names preserved in
+ROUND2-SLOTS.md).
+
+## Probe-contract deltas documented within the window (independent of the script bytes)
+
+These CHANGE what the probe must tolerate/assert, gathered from changelog + api.md + loom.md:
+
+1. BUSY SEMANTICS FLIP (0.23.0): `/health.busy` true whenever any request is in flight
+   (previously only under full-slot saturation). A probe that equated busy with saturation
+   would now trip constantly; ours keys on status/HTTP, unaffected -- RECORD for the matrix.
+2. QUEUED SIGNALS on /health: `queued` and `longest_wait_s` (oldest queued request, 0 when
+   none) -- present in v0.22.3 docs-api.md already? NO: this pair rides WITH the 0.23.x waves
+   (AGENTS.md @0.26.0 lists queued among /health fields); treat as new-in-window, R2-verify
+   against the actual v0.22.3 shipped JSON once the reference is up.
+3. CAPABILITY PROBE contract (AGENTS.md @0.26.0 "Reading the server"): ok => context/slots/
+   feature fields came from the engine; failed => entrypoint defaults used (context=HALOGEN_CTX,
+   one slot), next request re-probes. Long-standing; unchanged wording, but the fields it names
+   now include Loom-shape values (item 5).
+4. RENDER-LIMIT CONTAINER STOPS (0.25/0.26, loom.md): endless image/mesh renders breach
+   HALOGEN_IMAGE_RENDER_LIMIT_S (600 s) / HALOGEN_MESH_RENDER_LIMIT_S (3600 s + 10 s per
+   requested step) => /health reports the engine unresponsive AND the container stops.
+   Restart-policy interaction is new surface for deployment matrices (no native-engine
+   precedent: native hangs wedge-watchdog instead).
+5. LOOM /health SHAPE: kv_cache reads "loom"; kv_pool_positions = program pool;
+   version.match=false (runtime versioned on its own); server_defaults lists request defaults
+   actually in use. The probe/health expectations must NOT assume halogen-native version match.
+6. NPU HOST MEMORY STORY (0.23.5, #256; FLAGS.md NPU_HOST_FLOOR_GIB row rewritten): part of
+   pinned host memory is taken AT START (a speech model takes most of its share then) -- wording
+   only; floor behaviour itself (503 host_memory under HALOGEN_NPU_HOST_FLOOR_GIB) unchanged.
+7. ENGINE RECONNECT (0.26.0, #351): after an engine connection loss while both run, the NEXT
+   REQUEST reconnects (previously later requests could hang while /health looked fine).
+   Affects readiness-after-blip assertions in integration matrices.
+
+No other healthcheck-adjacent script exists in-repo; deploy/host/halogen-fabric-clock(.service)
+untouched (identical) -- NPU clock-holder side stays as-is.

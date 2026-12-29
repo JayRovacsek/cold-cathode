@@ -1,0 +1,58 @@
+# tree-compare.txt -- file-level overview, upstream git tags v0.22.3 (e0e3eb03) vs v0.26.0 (7eb2e888)
+
+Method: both tags shallow-cloned into scratch (GIT_LFS_SKIP_SMUDGE=1, ~3 MB each), `diff -rq`
+excluding `.git`, per-file +/- line counts and 8-char md5s in `file-stats.tsv`, full per-file
+`diff -u` bodies filed next to this document.
+
+Census (non-.git): 74 files at v0.22.3, 75 at v0.26.0.
+  25 files CHANGED  |  1 file ADDED (docs/loom.md, +183 lines)  |  0 files REMOVED  |  48 identical
+
+Changed-file placement map (every one of the 25 accounts for a stored artefact):
+
+  file                          stored-as                    verdict
+  ----------------------------  --------------------------  ----------------------------------------------
+  deploy/entrypoint.sh          entrypoint.diff            KEY ARTEFACT (+406/-52); see refusal-wordings-0.26.0.txt
+                            (+ snapshots entrypoint-v0.22.3.sh / entrypoint-v0.26.0.sh)
+  CHANGELOG.md                   changelog-0.22.4-to-0.26.0.md   slice; full-file md5s in PROVENANCE.md
+  website/release.json           release-json.diff        release_date 2026-12-28; notes for 0.26.0..0.23.5
+  docs/loom.md                   loom-program-doc-v0.26.0.md      NEW DOC (the only tree addition)
+  docs/FLAGS.md                  docs-flags.diff          CORS pair, schema lenient/int-bounds, TOOL_DEFER,
+                                                        NGRAM_PREWARM, KV_SLOTS=8 default note,
+                                                        CACHE_ENTRIES mode-1 clause, NPU floor wording
+  docs/configuration.md          docs-configuration.diff Loom folder semantics, LOOM_PRESET/LOOM_SAMPLER rows,
+                                                       PROMPT_CACHE=1 "once per request" semantics, prune-old note
+  docs/api.md                    docs-api.diff          /slots enrichment (is_processing, n_decoded, n_remain,
+                                                       n_past, n_prompt_tokens_processed/_cache)
+  docs/qwen4-35b-a3b.md          docs-qwen4-35b-a3b.diff TWO-checkpoint table (ht4/ht5), drafter-v2 +
+                                                       dflash2 naming/lineage, 64-drafting rewrite, pool sizing
+  docs/gguf.md                   docs-gguf.diff        qwen4exp-only guard + RAM/repack sizing notes
+  docs/token-budgets.md          docs-token-budgets.diff ANSWER_ROOM now covers Loom; small-max_tokens note
+  docs/performance.md            docs-performance.diff NUMBERS ONLY -- excluded from port scope (kept as context)
+  THIRD-PARTY-NOTICES.md         tp-notices.diff       verify_tasks dataset provenance (+IFEval/Omni-MATH/
+                                                       BFCL/BigCodeBench), hf_xet licence-location note,
+                                                       encoder section; image tag bumps
+  README.md                      readme.diff           headline block rewritten for 0.23.0..0.26.0 history
+  docker-compose.yml / .npu.yml  compose.diff         image-tag-only changes
+  AGENTS.md, docs/NPU.md, docs/checkpoint-tools.md, docs/codex.md,
+  docs/getting-started.md, docs/quantize.md, docs/qwen3.8-27b.md,
+  docs/host-setup.md, llms.txt, mkdocs.yml  minor-docs-diffs.patch  version-string/nav only
+                                            (codex.md carries one semantic line: llamacpp:* counters
+                                             "move while a request runs" -- observability, deliver-via-bump)
+
+Identical files (48) include EVERY in-repo Python file the tags ship:
+  tools/bench-serving.py (md5 a1239328...), tools/halogen-bench.py (819b7bd4...),
+  tools/eval-prompts.json (bab74363...) -- same md5s as both shipped copies recorded in the
+  0.20.5->0.22.3 round, so no drift of the benchmark assets across three minor bumps.
+  docs/CLASSIFY.md, QUANT.md, agent-guard.md, agent-harness.md, api.md siblings, sampling.md,
+  sessions.md, limits.md, precision.md, quality.md, requirements.txt, troubleshooting.md,
+  CONTRIBUTING.md, CLAUDE.md, TRADEMARKS.md, LICENSE.md, .github/, deploy/host/,
+  deploy/cloudfront/halogen-index.js, website/* (except release.json), tools/* (except those listed),
+  and the fonts/medallion assets are all untouched between the two tags.
+
+Consequences for the port (carried into objectives-v0.22.3-0.26.0.md):
+  * The repo tree carries NO engine source, NO Python front-end modules (serve_api.py et al live
+    only in shipped artefacts), NO Dockerfile/wrapper, and NO healthcheck script. All four checks
+    are PENDING-ROUND-2 against the built references (see ROUND2-SLOTS.md).
+  * Between the two tags the ONLY new in-repo asset family is documentation (loom.md). The model
+    asset deltas therefore come from the entrypoint + docs content (data-assets-manifest-delta.txt),
+    and the binary/data deltas from the packages.

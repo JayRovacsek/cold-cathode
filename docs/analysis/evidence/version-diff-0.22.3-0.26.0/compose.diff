@@ -1,0 +1,40 @@
+--- .tmp/vdiff23/src-v0.22.3/docker-compose.yml	2026-12-29 14:01:38.288793787 +1100
++++ .tmp/vdiff23/src-v0.26.0/docker-compose.yml	2026-12-29 14:01:42.846270674 +1100
+@@ -12,7 +12,7 @@
+ #   podman run --rm -it --device /dev/kfd --device /dev/dri \
+ #     --group-add keep-groups --ipc=host --ulimit memlock=-1:-1 \
+ #     -v /path/to/halogen-models:/models:ro \
+-#     -p 8731:8731 ghcr.io/peonist-ai/halogen-flash-server:0.22.3
++#     -p 8731:8731 ghcr.io/peonist-ai/halogen-flash-server:0.26.0
+ #
+ # This two-container file starts no NPU engine: for the NPU use docker-compose.npu.yml
+ # (one container, the same image).
+@@ -43,7 +43,7 @@
+ # both, but the fix is this file: one tag, changed in both places.
+ services:
+   engine:
+-    image: ghcr.io/peonist-ai/halogen-flash-server:0.22.3
++    image: ghcr.io/peonist-ai/halogen-flash-server:0.26.0
+     command: ["engine"]
+     environment:
+       # Separate netns from the api service, so the engine must listen on all
+@@ -154,7 +154,7 @@
+     restart: unless-stopped
+ 
+   api:
+-    image: ghcr.io/peonist-ai/halogen-flash-server:0.22.3
++    image: ghcr.io/peonist-ai/halogen-flash-server:0.26.0
+     command: ["api"]
+     depends_on:
+       engine:
+--- .tmp/vdiff23/src-v0.22.3/docker-compose.npu.yml	2026-12-29 14:01:38.288793787 +1100
++++ .tmp/vdiff23/src-v0.26.0/docker-compose.npu.yml	2026-12-29 14:01:42.846270674 +1100
+@@ -23,7 +23,7 @@
+ # the mounts for a distribution's packages.
+ services:
+   halogen:
+-    image: ghcr.io/peonist-ai/halogen-flash-server:0.22.3
++    image: ghcr.io/peonist-ai/halogen-flash-server:0.26.0
+     environment:
+       HALOGEN_DOWNLOAD: ${HALOGEN_DOWNLOAD:-peonist-ai/halogen-qwen3.8-flash-next}
+       HALOGEN_NPU_MODELS: ${HALOGEN_NPU_MODELS:-decider-0.8b,qwen3-embedding-0.6b,qwen3-reranker-0.6b,qwen3guard-gen-0.6b,qwen3.5-2b}

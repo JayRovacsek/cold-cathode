@@ -1,0 +1,406 @@
+# refusal-wordings-0.26.0.txt -- exact operator-facing wordings introduced or rewritten by v0.26.0's
+# deploy/entrypoint.sh, captured MECHANICALLY from the pinned tag file (zero hand transcription).
+# Format: [CATEGORY] LABEL @ L<lineno>:<verbatim line>. Category A = hard refusal (start refused);
+# B = non-fatal stderr notice; C = startup announcement / behavioural line. Continuation sentences
+# sharing a logical message appear as their OWN echo lines immediately following the quoted one
+# (open the line number against entrypoint-v0.26.0.sh for the full paragraph). Line numbers are
+# against deploy/entrypoint.sh @ v0.26.0 (commit 7eb2e888e2b37d4794cbee1e634999dd3ddca185).
+
+===============================================================================
+CATEGORY A -- HARD REFUSALS / FAIL-FAST
+===============================================================================
+[A] GGUF architecture refusal (gguf_flash_only; wired into check_gguf AND the convert front-door path) @ L389:    echo "halogen: $(basename "$1") is a GGUF of architecture '$arch'; this image reads GGUF files of Qwen3.8-Flash-Next (qwen4exp) only, so it is refused." >&2
+
+[A] GGUF geometry-mismatch refusal @ L396:  echo "halogen: $(basename "$1") is a GGUF with $key = $got, expected $want; this image reads GGUF files of Qwen3.8-Flash-Next only, so it is refused." >&2
+
+[A] GGUF geometry-mismatch refusal, remedy line @ L397:  echo "  Qwen4-35B-A3B is served from its own .hgn checkpoint (docs/gguf.md; for a fine-tune, \`halogen quant\` makes one from BF16 safetensors)." >&2
+
+[A] Wrong-GGUF-under-qwen4a3-build refusal (rewritten: now names BOTH ht4 and ht5) @ L127:          echo "halogen: $(basename "$f") is not a Qwen4-35B-A3B checkpoint (it is $id); this build serves qwen4-35b-a3b-ht4.hgn and qwen4-35b-a3b-ht5.hgn only." >&2
+
+[A] Usage hint rewritten for ht5 (image-engines block) @ L102:    echo "  It serves Qwen4-35B-A3B too (qwen4-35b-a3b-ht4.hgn or qwen4-35b-a3b-ht5.hgn, with the lookup table qwen4-35b-a3b-ht4-ngram.hgn beside it)." >&2 ;; esac
+
+[A] Unknown HALOGEN_DRAFTER mode refusal @ L835:      echo "halogen: HALOGEN_DRAFTER=${HALOGEN_DRAFTER} is not a Qwen4-35B-A3B drafter mode: use mtp (the default on the 4-bit checkpoint) or block (the default on the 5-bit one)." >&2
+
+[A] HALOGEN_DRAFTER=block combined with HALOGEN_DF2_FILE=none/0 refusal @ L1464:      echo "halogen: HALOGEN_DRAFTER=block cannot be combined with HALOGEN_DF2_FILE=${HALOGEN_DF2_FILE}." >&2
+
+[A] HALOGEN_DF2_FILE names a nonexistent file refusal @ L1467:    *) [ -f "$HALOGEN_DF2_FILE" ] || { echo "halogen: HALOGEN_DF2_FILE=$HALOGEN_DF2_FILE does not exist." >&2; exit 1; }
+
+[A] HALOGEN_DRAFTER=block on a non-Qwen4-35B-A3B id refusal @ L1472:    echo "halogen: HALOGEN_DRAFTER=block applies to Qwen4-35B-A3B checkpoints only." >&2
+
+[A] Block drafter requested but sidecar absent refusal @ L1480:    echo "halogen: HALOGEN_DRAFTER=block requested, but $Q4_DF2_NAME is not in $dir (put it there from $Q4_DRAFTER_REPO, or set HALOGEN_DF2_FILE=/path/to/file)." >&2
+
+[A] Loom HALOGEN_KV_SLOTS non-positive-integer refusal @ L1150:          echo "halogen: HALOGEN_KV_SLOTS=$HALOGEN_KV_SLOTS is not a positive whole number (on a Loom program it is the most requests served at once)" >&2
+
+[A] Loom model.json with no usable model.id refusal @ L1182:        echo "halogen: $HALOGEN_CHECKPOINT/model.json names no usable model.id; set HALOGEN_MODEL_ID to the id this server should answer as" >&2
+
+===============================================================================
+CATEGORY B -- NON-FATAL NOTICES
+===============================================================================
+[B] HALOGEN_THINK_PRESENCE_PENALTY dropped for non-qwen4a3 geometries (notice only) @ L936:    echo "halogen: HALOGEN_THINK_PRESENCE_PENALTY applies to Qwen4-35B-A3B only for now; it is not applied to this model." >&2
+
+[B] ht5 checkpoint: draft-head fallback when the block sidecar is absent @ L1446:    echo "halogen: this checkpoint drafts with the block drafter by default, and $Q4_DF2_NAME is not beside it: the draft head drafts instead." >&2
+
+[B] HALOGEN_DRAFTER=mtp ignores HALOGEN_DF2_FILE notice @ L1457:      *) echo "halogen: HALOGEN_DRAFTER=mtp: ignoring HALOGEN_DF2_FILE=${HALOGEN_DF2_FILE}" >&2
+
+===============================================================================
+CATEGORY C -- STARTUP ANNOUNCEMENTS / BEHAVIOURAL LINES
+===============================================================================
+[C] Loom dispatch banner (flash_serve-loom engine selection) @ L1175:  echo "halogen: serving the Loom program $HALOGEN_CHECKPOINT/model.json (flash_serve-loom); the package brings its own weights, context and drafting"
+
+[C] Loom served-model-id echo @ L1187:  echo "halogen: served model id $HALOGEN_MODEL_ID"
+
+[C] Loom self-tokenising package note (image/recognition/speech/mesh kinds) @ L1535:        echo "halogen: Loom $_lkind package handles its own tokenization ($HALOGEN_TOKENIZER)"
+
+[C] Loom own-tokenizer-instead-of-/tokenizer note @ L1542:    echo "halogen: no /tokenizer mount, using the Loom program's own tokenizer in $HALOGEN_TOKENIZER"
+
+[C] Block drafter fetch announcement @ L1429:    echo "halogen: fetching the block drafter $Q4_DF2_NAME from $HALOGEN_DOWNLOAD ($(awk -v b="$Q4_DF2_BYTES" 'BEGIN{printf "%.1f GiB", b/1073741824}'))"
+
+[C] Block drafter fetch failure notice @ L1387:             echo "halogen: the draft head was not fetched$why." >&2; }
+
+[C] Block drafter fetch failure notice @ L1431:      || echo "halogen: the block drafter $Q4_DF2_NAME was not fetched." >&2
+
+[C] Block drafter active line (HALOGEN_DF2_FILE env-path form) @ L1469:       echo "halogen: drafter block (HALOGEN_MTP=0): block drafter $(basename "$HALOGEN_DF2_FILE") (HALOGEN_DF2_FILE)"; return 0 ;;
+
+[C] Block drafter active line (HALOGEN_DRAFTER mode form) @ L1478:    echo "halogen: drafter block (HALOGEN_MTP=0): block drafter $(basename "$f") (HALOGEN_DRAFTER=mtp drafts with the draft head instead)"
+
+[C] Sampling defaults announcement -- FIRST APPEARANCE IN THE TAG (feature itself dates to 0.22.3, see SCOPE CORRECTIONS) @ L934:    [ -n "$set" ] && echo "halogen: Qwen4-35B-A3B samples with its card's settings when a request sends none (temperature 1.0, top_p 0.95, top_k 20); a request that sends temperature 0 decodes greedy; HALOGEN_TEMPERATURE=0 restores greedy as the default."
+
+[C] Concurrency bounds rewrite driven by HALOGEN_WD_SERVE (clamped 8..64) @ L913:  local bounds="up to 8 requests at a time are served with drafting, 9 to 16 together without it"
+
+[C] Concurrency bounds rewrite driven by HALOGEN_WD_SERVE (clamped 8..64) @ L919:    if [ "$wd" -gt 8 ]; then bounds="up to $wd requests at a time are served with drafting"
+
+[C] Concurrency bounds rewrite driven by HALOGEN_WD_SERVE (clamped 8..64) @ L920:    else bounds="up to 8 requests at a time are served with drafting, more together without it"; fi
+
+[C] MAX_TOK arena-fit cap wording, new qwen4a3 pool-vs-arena branch @ L244:      echo "halogen: a ${ENG_POOL}-position KV pool and the HALOGEN_MAX_TOK $ENG_MAX_TOK prefill arena do not both fit this machine's GPU memory limit: HALOGEN_MAX_TOK is capped at 16384 here, so the pool you asked for stays (a smaller HALOGEN_KV_POOL_POSITIONS, or HALOGEN_KV8=1, keeps the larger arena)." >&2
+
+[C] NPU host-memory floor line rewritten (share taken at start; speech model) @ L364:    echo "halogen: NPU models: up to about ${npu_gib} GiB of host memory (the size of their files, pinned), on top of the budget above. Part of it is taken at start, before any request (a speech model takes most of its share then), and the rest as the models are used; only leaving a model out of HALOGEN_NPU_MODELS avoids its share."
+
+[C] Loom KV_SLOTS set-but-empty unsetter guard (new first statement of the script) @ L5:if [ -n "${HALOGEN_KV_SLOTS+x}" ] && [ -z "${HALOGEN_KV_SLOTS}" ]; then unset HALOGEN_KV_SLOTS; fi
+
+[C] Lookup-table prewarm: background warm announce @ L1884:  echo "halogen: warming the lookup table in the background: $t, $(awk -v m="$mib" -v s="$size" 'BEGIN{printf "%.1f of %.1f GiB", m/1024, s/1073741824}') (HALOGEN_NGRAM_PREWARM=1)"
+
+[C] Lookup-table prewarm skip: model carries no separate table @ L1860:    echo "halogen: HALOGEN_NGRAM_PREWARM=1 skipped: this model has no separate lookup table file (it is inside the checkpoint, which is already loaded, or the model has none)."
+
+[C] Lookup-table prewarm skip: table path not a file @ L1864:    echo "halogen: HALOGEN_NGRAM_PREWARM=1 skipped: $t is not a file."
+
+[C] Lookup-table prewarm skip: host reads failed @ L1871:    echo "halogen: HALOGEN_NGRAM_PREWARM=1 skipped: could not read the table's size or the host's free memory."
+
+[C] Lookup-table prewarm skip: insufficient host memory @ L1878:    echo "halogen: HALOGEN_NGRAM_PREWARM=1 skipped: only $(awk -v k="$avail_k" 'BEGIN{printf "%.1f", k/1048576}') GiB of host memory is available, no room beside the 4 GiB margin."
+
+APPENDIX -- verbatim function bodies touched by this jump (anchors for porting work)
+--- func loom_package ---
+1115: loom_package() { [ -d "${HALOGEN_CHECKPOINT:-}" ] && [ -f "$HALOGEN_CHECKPOINT/model.json" ]; }
+1116: loom_package_service_kind() {
+1117:   loom_package || return 1
+1118:   "${_hg_python:-python3}" -I -c '
+1119: import json, os, sys
+1120: doc = json.load(open(sys.argv[1], encoding="utf-8"))
+1121: svcs = doc.get("services") or {}
+1122: presets = doc.get("presets") or {}
+1123: preset = (sys.argv[2] or "").strip()
+1124: svc_name = None
+1125: if preset and isinstance(presets.get(preset), dict):
+1126:     svc_name = presets[preset].get("service")
+1127: elif isinstance(presets.get("default"), dict):
+1128:     svc_name = presets["default"].get("service")
+1129: if svc_name and isinstance(svcs.get(svc_name), dict) and svcs[svc_name].get("kind"):
+1130:     print(str(svcs[svc_name]["kind"]).strip().lower())
+1131:     raise SystemExit(0)
+1132: kinds = {str(v.get("kind")).strip().lower() for v in svcs.values() if isinstance(v, dict) and v.get("kind")}
+1133: if len(kinds) == 1:
+1134:     print(next(iter(kinds)))
+1135: elif "text" in kinds:
+1136:     print("text")
+1137: ' "$HALOGEN_CHECKPOINT/model.json" "${HALOGEN_LOOM_PRESET:-}" 2>/dev/null || true
+1138: }
+
+--- func loom_package_service_kind ---
+1116: loom_package_service_kind() {
+1117:   loom_package || return 1
+1118:   "${_hg_python:-python3}" -I -c '
+1119: import json, os, sys
+1120: doc = json.load(open(sys.argv[1], encoding="utf-8"))
+1121: svcs = doc.get("services") or {}
+1122: presets = doc.get("presets") or {}
+1123: preset = (sys.argv[2] or "").strip()
+1124: svc_name = None
+1125: if preset and isinstance(presets.get(preset), dict):
+1126:     svc_name = presets[preset].get("service")
+1127: elif isinstance(presets.get("default"), dict):
+1128:     svc_name = presets["default"].get("service")
+1129: if svc_name and isinstance(svcs.get(svc_name), dict) and svcs[svc_name].get("kind"):
+1130:     print(str(svcs[svc_name]["kind"]).strip().lower())
+1131:     raise SystemExit(0)
+1132: kinds = {str(v.get("kind")).strip().lower() for v in svcs.values() if isinstance(v, dict) and v.get("kind")}
+1133: if len(kinds) == 1:
+1134:     print(next(iter(kinds)))
+1135: elif "text" in kinds:
+1136:     print("text")
+1137: ' "$HALOGEN_CHECKPOINT/model.json" "${HALOGEN_LOOM_PRESET:-}" 2>/dev/null || true
+1138: }
+
+--- func engine_bin ---
+1139: engine_bin() {
+1140:   if loom_package; then echo "${_hg_flash_serve:-/usr/local/bin/flash_serve-loom}"; else echo "${_hg_flash_serve:-$ENGINE_BIN}"; fi
+1141: }
+
+--- func engine_argv ---
+1142: engine_argv() {
+1143:   if loom_package; then
+1144: 
+1145:     ENGINE_ARGV=("--package=$HALOGEN_CHECKPOINT/model.json")
+1146: 
+1147:     if [ -n "${HALOGEN_KV_SLOTS:-}" ]; then
+1148:       case "$HALOGEN_KV_SLOTS" in
+1149:         ''|*[!0-9]*|0*)
+1150:           echo "halogen: HALOGEN_KV_SLOTS=$HALOGEN_KV_SLOTS is not a positive whole number (on a Loom program it is the most requests served at once)" >&2
+1151:           exit 1 ;;
+1152:       esac
+1153:       ENGINE_ARGV+=("--max-sessions=$HALOGEN_KV_SLOTS")
+1154:     fi
+1155:     [ -n "${HALOGEN_CTX:-}" ] && [ "$HALOGEN_CTX" != 262144 ] && ENGINE_ARGV+=("--ctx=$HALOGEN_CTX")
+1156:     [ -n "${HALOGEN_LOOM_PRESET:-}" ] && ENGINE_ARGV+=("--preset=$HALOGEN_LOOM_PRESET")
+1157: 
+1158:     local mt; mt=$(awk '/^MemTotal:/ {printf "%.0f", $2 * 1024 * 0.85}' /proc/meminfo 2>/dev/null)
+1159:     case "$mt" in ''|*[!0-9]*) mt=110000000000 ;; esac
+1160:     [ "$mt" -gt 110000000000 ] && mt=110000000000
+1161:     ENGINE_ARGV+=("--device=amdgpu://?completion_spin_ns=4294967295" --pool_backing=elastic "--memory_bytes=$mt"
+1162:                   "--sampler=${HALOGEN_LOOM_SAMPLER:-1}")
+1163: 
+1164:     [ "${HALOGEN_LOOM_LOGPROBS:-0}" = 1 ] && ENGINE_ARGV+=("--logprobs=1")
+1165:     ENGINE_ARGV+=("--host=$1" "--port=$ENG_PORT")
+1166:   else
+1167:     ENGINE_ARGV=(--ck "$HALOGEN_CHECKPOINT" --port "$ENG_PORT" --bind "$1"
+1168:       --slots "$ENG_SLOTS" --ctx "$ENG_CTX" --max-tok "$ENG_MAX_TOK" --kv-pool "$ENG_POOL")
+1169:   fi
+1170: }
+
+--- func loom_need ---
+1171: loom_need() {
+1172:   host_preflight || {
+1173:     echo "halogen: this container cannot run the server as started; nothing was downloaded or loaded." >&2
+1174:     exit 1; }
+1175:   echo "halogen: serving the Loom program $HALOGEN_CHECKPOINT/model.json (flash_serve-loom); the package brings its own weights, context and drafting"
+1176: 
+1177:   if [ -z "${HALOGEN_MODEL_ID:-}" ]; then
+1178:     _hg_lid=$("${_hg_python:-python3}" -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["model"]["id"])' \
+1179:       "$HALOGEN_CHECKPOINT/model.json" 2>/dev/null) || _hg_lid=
+1180:     case "$_hg_lid" in
+1181:       ''|*[!A-Za-z0-9._:/@+-]*)
+1182:         echo "halogen: $HALOGEN_CHECKPOINT/model.json names no usable model.id; set HALOGEN_MODEL_ID to the id this server should answer as" >&2
+1183:         exit 1 ;;
+1184:     esac
+1185:     export HALOGEN_MODEL_ID="$_hg_lid"
+1186:   fi
+1187:   echo "halogen: served model id $HALOGEN_MODEL_ID"
+1188: }
+
+--- func q4_drafter_check ---
+822: q4_drafter_check() {
+823:   [ "${ENGINE_GEOM:-flash_next}" = qwen4a3 ] || return 0
+824:   local mode
+825:   mode="$(printf '%s' "${HALOGEN_DRAFTER:-}" | tr 'A-Z' 'a-z')"
+826:   case "$mode" in
+827:     "")
+828:       case "${HALOGEN_DF2_FILE:-}" in
+829:         ""|none|0) mode=mtp ;;
+830:         *) mode=block ;;
+831:       esac ;;
+832:     mtp) ;;
+833:     block|df*) mode=block ;;
+834:     *)
+835:       echo "halogen: HALOGEN_DRAFTER=${HALOGEN_DRAFTER} is not a Qwen4-35B-A3B drafter mode: use mtp (the default on the 4-bit checkpoint) or block (the default on the 5-bit one)." >&2
+836:       exit 1 ;;
+837:   esac
+838:   Q4_DRAFTER="$mode"
+839:   if [ "$Q4_DRAFTER" = block ]; then
+840:     export HALOGEN_MTP=0
+841:   fi
+842:   return 0
+843: }
+
+--- func q4_df2_find ---
+1426: q4_df2_find() {
+1427:   local dir f; dir="$(dirname "$HALOGEN_CHECKPOINT")"; f="$dir/$Q4_DF2_NAME"
+1428:   if [ ! -f "$f" ] && [ -n "${HALOGEN_DOWNLOAD:-}" ] && [ -w "$dir" ] && download_room_check "$dir" "$Q4_DF2_BYTES"; then
+1429:     echo "halogen: fetching the block drafter $Q4_DF2_NAME from $HALOGEN_DOWNLOAD ($(awk -v b="$Q4_DF2_BYTES" 'BEGIN{printf "%.1f GiB", b/1073741824}'))"
+1430:     HF_HUB_OFFLINE=0 "${_hg_hf:-hf}" download "$HALOGEN_DOWNLOAD" "$Q4_DF2_NAME" --local-dir "$dir" > /dev/null 2>&1 \
+1431:       || echo "halogen: the block drafter $Q4_DF2_NAME was not fetched." >&2
+1432:   fi
+1433:   if [ ! -f "$f" ] && [ -f "$dir/$Q4_DF2_PREV" ]; then f="$dir/$Q4_DF2_PREV"; fi
+1434:   Q4_DF2_FOUND="$f"
+1435: }
+
+--- func q4_drafter_default ---
+1437: q4_drafter_default() {
+1438:   [ "${ENGINE_GEOM:-flash_next}" = qwen4a3 ] || return 0
+1439:   [ -z "${HALOGEN_DRAFTER:-}${HALOGEN_DF2_FILE:-}${HALOGEN_CK_OVERLAY:-}" ] || return 0
+1440:   case "${HALOGEN_MTP:-1}" in 0*) return 0 ;; esac
+1441:   case "$(hgn_model_id "${DELTA_BASE:-$HALOGEN_CHECKPOINT}")" in qwen4-35b-a3b-ht5*) ;; *) return 0 ;; esac
+1442:   q4_df2_find
+1443:   if [ "$(basename "$Q4_DF2_FOUND")" = "$Q4_DF2_NAME" ] && [ "$(head -c 4 "$Q4_DF2_FOUND" 2>/dev/null)" = "HGN1" ]; then
+1444:     export HALOGEN_DRAFTER=block; q4_drafter_check
+1445:   else
+1446:     echo "halogen: this checkpoint drafts with the block drafter by default, and $Q4_DF2_NAME is not beside it: the draft head drafts instead." >&2
+1447:   fi
+1448:   return 0
+1449: }
+
+--- func df2_drafter ---
+1451: df2_drafter() {
+1452:   [ "${ENGINE_GEOM:-flash_next}" = qwen4a3 ] || return 0
+1453:   q4_drafter_check
+1454:   if [ "$Q4_DRAFTER" != block ]; then
+1455:     case "${HALOGEN_DF2_FILE:-}" in
+1456:       ""|none|0) unset HALOGEN_DF2_FILE ;;
+1457:       *) echo "halogen: HALOGEN_DRAFTER=mtp: ignoring HALOGEN_DF2_FILE=${HALOGEN_DF2_FILE}" >&2
+1458:          unset HALOGEN_DF2_FILE ;;
+1459:     esac
+1460:     return 0
+1461:   fi
+1462:   case "${HALOGEN_DF2_FILE:-}" in
+1463:     none|0)
+1464:       echo "halogen: HALOGEN_DRAFTER=block cannot be combined with HALOGEN_DF2_FILE=${HALOGEN_DF2_FILE}." >&2
+1465:       exit 1 ;;
+1466:     "") ;;
+1467:     *) [ -f "$HALOGEN_DF2_FILE" ] || { echo "halogen: HALOGEN_DF2_FILE=$HALOGEN_DF2_FILE does not exist." >&2; exit 1; }
+1468:        df2_defaults
+1469:        echo "halogen: drafter block (HALOGEN_MTP=0): block drafter $(basename "$HALOGEN_DF2_FILE") (HALOGEN_DF2_FILE)"; return 0 ;;
+1470:   esac
+1471:   case "$(hgn_model_id "${DELTA_BASE:-$HALOGEN_CHECKPOINT}")" in qwen4-35b-a3b*) ;; *)
+1472:     echo "halogen: HALOGEN_DRAFTER=block applies to Qwen4-35B-A3B checkpoints only." >&2
+1473:     exit 1 ;;
+1474:   esac
+1475:   local dir f; q4_df2_find; dir="$(dirname "$HALOGEN_CHECKPOINT")"; f="$Q4_DF2_FOUND"
+1476:   if [ -f "$f" ] && [ "$(head -c 4 "$f" 2>/dev/null)" = "HGN1" ]; then
+1477:     export HALOGEN_DF2_FILE="$f"; df2_defaults
+1478:     echo "halogen: drafter block (HALOGEN_MTP=0): block drafter $(basename "$f") (HALOGEN_DRAFTER=mtp drafts with the draft head instead)"
+1479:   else
+1480:     echo "halogen: HALOGEN_DRAFTER=block requested, but $Q4_DF2_NAME is not in $dir (put it there from $Q4_DRAFTER_REPO, or set HALOGEN_DF2_FILE=/path/to/file)." >&2
+1481:     exit 1
+1482:   fi
+1483: }
+
+--- func df2_defaults ---
+1414: df2_defaults() {
+1415:   export HALOGEN_DF2_SWEEP16="${HALOGEN_DF2_SWEEP16:-1}" \
+1416:          HALOGEN_DF2_SHORTLIST="${HALOGEN_DF2_SHORTLIST:-auto}" \
+1417:          HALOGEN_DF2_OOV_CD="${HALOGEN_DF2_OOV_CD:-0}" \
+1418:          HALOGEN_DF2_FAST_Q4="${HALOGEN_DF2_FAST_Q4:-1}" \
+1419:          HALOGEN_DF2_SWEEP16_OPT="${HALOGEN_DF2_SWEEP16_OPT:-1}" \
+1420:          HALOGEN_DN_RR_FORM="${HALOGEN_DN_RR_FORM:-3}" \
+1421:          HALOGEN_HT_GRP4_ROWS="${HALOGEN_HT_GRP4_ROWS:-6}" \
+1422:          HALOGEN_WD_MAXLEN="${HALOGEN_WD_MAXLEN:-8}"
+1423: }
+
+--- func gguf_header ---
+375: gguf_header() {
+376:   local f="$2" first
+377:   first=$(printf '%s' "$f" | sed 's/-[0-9]\{5\}-of-\([0-9]\{5\}\)\.gguf$/-00001-of-\1.gguf/')
+378:   [ -f "$first" ] && f="$first"
+379:   local tools="${_hg_tools:-${ENGINE_TOOLS:-/usr/local/bin/halogen-tools}}"
+380: 
+381:   if [ "$1" = gguf-geom ] && [ -x "${_hg_tools_geom:-/usr/local/bin/halogen-tools-qwen4a3}" ]; then tools="${_hg_tools_geom:-/usr/local/bin/halogen-tools-qwen4a3}"; fi
+382:   "$tools" "$1" "$f" 2>/dev/null || true
+383: }
+
+--- func gguf_flash_only ---
+385: gguf_flash_only() {
+386:   local arch key got want
+387:   arch=$(gguf_header gguf-arch "$1")
+388:   if [ -n "$arch" ] && [ "$arch" != qwen4exp ]; then
+389:     echo "halogen: $(basename "$1") is a GGUF of architecture '$arch'; this image reads GGUF files of Qwen3.8-Flash-Next (qwen4exp) only, so it is refused." >&2
+390:     echo "  Qwen4-35B-A3B and Qwen3.8-27B are served only from their own .hgn checkpoints (docs/gguf.md)." >&2
+391:     exit 1
+392:   fi
+393: 
+394:   read -r key got want <<<"$(gguf_header gguf-geom "$1")"
+395:   [ -n "$want" ] || return 0
+396:   echo "halogen: $(basename "$1") is a GGUF with $key = $got, expected $want; this image reads GGUF files of Qwen3.8-Flash-Next only, so it is refused." >&2
+397:   echo "  Qwen4-35B-A3B is served from its own .hgn checkpoint (docs/gguf.md; for a fine-tune, \`halogen quant\` makes one from BF16 safetensors)." >&2
+398:   exit 1
+399: }
+
+--- func model_sampling_defaults ---
+928: model_sampling_defaults() {
+929:   if [ "${ENGINE_GEOM:-flash_next}" = qwen4a3 ]; then
+930:     local set=""
+931:     [ -n "${HALOGEN_TEMPERATURE:-}" ] || { export HALOGEN_TEMPERATURE=1.0; set=1; }
+932:     [ -n "${HALOGEN_TOP_P:-}" ] || export HALOGEN_TOP_P=0.95
+933:     [ -n "${HALOGEN_TOP_K:-}" ] || export HALOGEN_TOP_K=20
+934:     [ -n "$set" ] && echo "halogen: Qwen4-35B-A3B samples with its card's settings when a request sends none (temperature 1.0, top_p 0.95, top_k 20); a request that sends temperature 0 decodes greedy; HALOGEN_TEMPERATURE=0 restores greedy as the default."
+935:   elif [ -n "${HALOGEN_THINK_PRESENCE_PENALTY:-}" ]; then
+936:     echo "halogen: HALOGEN_THINK_PRESENCE_PENALTY applies to Qwen4-35B-A3B only for now; it is not applied to this model." >&2
+937:     unset HALOGEN_THINK_PRESENCE_PENALTY
+938:   fi
+939:   return 0
+940: }
+
+--- func q4_prefill_defaults ---
+942: q4_prefill_defaults() {
+943:   [ "${ENGINE_GEOM:-flash_next}" = qwen4a3 ] || return 0
+944:   export HALOGEN_ATTN_QS_UNION_V2="${HALOGEN_ATTN_QS_UNION_V2:-5}" \
+945:          HALOGEN_ATTN_QS_UNION_V2_MIN_KV="${HALOGEN_ATTN_QS_UNION_V2_MIN_KV:-32769}" \
+946:          HALOGEN_IX_RADIX="${HALOGEN_IX_RADIX:-1}" HALOGEN_IX_TM_MIN_BLK="${HALOGEN_IX_TM_MIN_BLK:-16384}" \
+947:          HALOGEN_LAST_LAYER_PRUNE="${HALOGEN_LAST_LAYER_PRUNE:-2}" HALOGEN_MATMUL_NEAR="${HALOGEN_MATMUL_NEAR:-1}" \
+948:          HALOGEN_THIN_MIXED_PAD="${HALOGEN_THIN_MIXED_PAD:-128}" HALOGEN_THIN_GATED_PAD="${HALOGEN_THIN_GATED_PAD:-128}" \
+949:          HALOGEN_HT_DOUT_Q8="${HALOGEN_HT_DOUT_Q8:-1}" HALOGEN_HC_NO_HN="${HALOGEN_HC_NO_HN:-1}"
+950: 
+951:   [ "${HALOGEN_PREFILL_KEEP_TRUNK:-}" = 1 ] || export HALOGEN_HT_TRUNK_GEMM="${HALOGEN_HT_TRUNK_GEMM:-640}"
+952:   return 0
+953: }
+
+--- func ngram_prewarm ---
+1854: ngram_prewarm() {
+1855:   [ -z "${NGRAM_PREWARM_DONE:-}" ] || return 0
+1856:   NGRAM_PREWARM_DONE=1
+1857:   local t="${HALOGEN_NGRAM_TABLE:-}"
+1858:   [ "${HALOGEN_NGRAM_PREWARM:-}" = 1 ] || return 0
+1859:   if [ -z "$t" ]; then
+1860:     echo "halogen: HALOGEN_NGRAM_PREWARM=1 skipped: this model has no separate lookup table file (it is inside the checkpoint, which is already loaded, or the model has none)."
+1861:     return 0
+1862:   fi
+1863:   if [ ! -f "$t" ]; then
+1864:     echo "halogen: HALOGEN_NGRAM_PREWARM=1 skipped: $t is not a file."
+1865:     return 0
+1866:   fi
+1867:   local size avail_k budget mib
+1868:   size=$(wc -c < "$t" 2>/dev/null | tr -d ' ')
+1869:   avail_k=$(awk '/^MemAvailable/{a=$2} /^CmaFree/{c=$2} /^CmaTotal/{ct=$2; hc=1} END{if (hc && c > ct) c = ct; if (a != "") printf "%d", a-c}' "${_hg_proc:-/proc}/meminfo" 2>/dev/null)
+1870:   if [ -z "$size" ] || [ "$size" -le 0 ] 2>/dev/null || [ -z "$avail_k" ]; then
+1871:     echo "halogen: HALOGEN_NGRAM_PREWARM=1 skipped: could not read the table's size or the host's free memory."
+1872:     return 0
+1873:   fi
+1874:   budget=$(( avail_k * 1024 - 4 * 1073741824 ))
+1875:   [ "$budget" -gt "$size" ] && budget=$size
+1876:   mib=$(( budget / 1048576 ))
+1877:   if [ "$mib" -lt 1024 ]; then
+1878:     echo "halogen: HALOGEN_NGRAM_PREWARM=1 skipped: only $(awk -v k="$avail_k" 'BEGIN{printf "%.1f", k/1048576}') GiB of host memory is available, no room beside the 4 GiB margin."
+1879:     return 0
+1880:   fi
+1881:   local lead=""
+1882:   command -v nice >/dev/null 2>&1 && lead="nice -n 19"
+1883:   command -v ionice >/dev/null 2>&1 && lead="$lead ionice -c3"
+1884:   echo "halogen: warming the lookup table in the background: $t, $(awk -v m="$mib" -v s="$size" 'BEGIN{printf "%.1f of %.1f GiB", m/1024, s/1073741824}') (HALOGEN_NGRAM_PREWARM=1)"
+1885:   (
+1886:     t0=$SECONDS
+1887: 
+1888:     $lead dd if="$t" of=/dev/null bs=1M count="$mib" 2>/dev/null
+1889:     echo "halogen: the lookup table warm read ended after $((SECONDS - t0)) s"
+1890:   ) &
+1891:   NGRAM_PREWARM_PID=$!
+1892:   return 0
+1893: }
+
+--- func arena_fits_q4 ---
+227: arena_fits_q4() {
+228:   local KV_PP KV_ROWS SLOT_B f total=""; kv_rates
+229:   for f in "${_hg_sys:-/sys}"/class/drm/card*/device/mem_info_gtt_total; do
+230:     [ -r "$f" ] && total=$(cat "$f" 2>/dev/null) && [ -n "$total" ] && break
+231:   done
+232:   if ! [ "$total" -gt 0 ] 2>/dev/null; then [ "$ENG_POOL" -le 1048576 ]; return; fi
+233:   awk -v s="$ENG_SLOTS" -v c="$ENG_CTX" -v p="$ENG_POOL" -v pool="${HALOGEN_KV_POOL:-1}" -v pp="$KV_PP" -v rr="$KV_ROWS" \
+234:       -v sb="$SLOT_B" -v t="$total" 'BEGIN{ g = 1073741824; kv = (pool == "0" ? s * c * rr : p * pp + s * sb) / g
+235:       exit !(kv + 3.1 + 8.8 + 0.115 * s + 1.5 <= t / g) }'
+236: }
+

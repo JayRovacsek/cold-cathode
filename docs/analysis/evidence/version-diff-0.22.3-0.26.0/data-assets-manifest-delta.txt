@@ -1,0 +1,76 @@
+# data-assets-manifest-delta.txt -- model/data-asset manifest changes evidenced at source level
+
+Sources: entrypoint.diff + entrypoint-v0.26.0.sh constants; docs/qwen4-35b-a3b.diff;
+tp-notices.diff; changelog-0.22.4-to-0.26.0.md. Binary presence in the shipped package/image:
+PENDING-ROUND-2 (slots preserved).
+
+## 1. Qwen4-35B-A3B checkpoint family gains a 5-bit member (0.24.0)
+
+  qwen4-35b-a3b-ht5.hgn
+    HF repo    peonist-ai/halogen-qwen4-35b-a3b-ht5   ("each repository is complete on its own")
+    size       23.4 GB (docs); launcher budget constants say w_gib=23, need_k=26214400 vs ht4's
+               19 GiB / 22020096 (entrypoint L593 region; kv-budget/weights-floor sites)
+    autoselect default_checkpoint(): only reached when NO v2 file present AND (file exists OR
+               HALOGEN_DOWNLOAD matches *qwen4*ht5*); with BOTH ht4 and ht5 in the folder and
+               no HALOGEN_CHECKPOINT, 4-BIT WINS (docs/qwen4 doc: "the server serves the 4-bit one")
+    refusal UX  engine-membership refusal rewritten to name BOTH checkpoints (see
+               refusal-wordings A "Wrong-GGUF-under-qwen4a3-build"); usage-hint line likewise.
+    LOOKUP TABLE UNCHANGED: same file, same ht4 name (qwen4-35b-a3b-ht4-ngram.hgn) for both.
+
+## 2. Draft heads
+
+  qwen4-35b-a3b-drafter-v2.hgn            (0.22.4)
+    bytes   510166272 (~487 MiB; docs say 510 MB)   -- v1 was 55716032 (~53 MiB "56 MB")
+    repo    peonist-ai/halogen-qwen4-35b-a3b-ht4 (SAME repo as the checkpoint family)
+    prev    Q4_DRAFTER_PREV=qwen4-35b-a3b-drafter-v1.hgn accepted as fallback where v2 absent
+    note    CHANGELOG 0.22.4: trained further on this server's own outputs from the 2026-12-07
+            draft-head update; +3.7% greedy/+5.0% sampled single-session decode; replies unchanged.
+
+  qwen4-35b-a3b-dflash2-ht5-mixed.hgn     (name at 0.26.0; lineage below)
+    bytes   304629120 (~290 MiB; docs 305 MB)
+    earlier name (0.23.6..0.24?): qwen4-35b-a3b-dflash2-mixed.hgn -- entrypoint keeps it as
+            Q4_DF2_PREV fallback ("used where only it is present", docs/qwen4 table)
+    origin  derived from RadixArk/Qwen4-35B-A3B-Dflash2 (Apache-2.0, licence credited inside the
+            repo), packed 4- and 8-bit; TP-notices/THIRD-PARTY credit chain carried into our
+            notices obligations only if we vendor the file (we do not -- engine data, R4).
+    fetch   via HALOGEN_DOWNLOAD beside the checkpoint (download_room_check gated); default-mode
+            selection: ht5 checkpoints DEFAULT TO BLOCK when v2-named sidecar present and starts
+            HGN1 (q4_drafter_default), else head-drafts with a notice; ht4 checkpoints keep
+            MTP/head drafting by DEFAULT SINCE 0.23.13 (0.26-era flip vs 0.23.6's both-drafters
+            era), block opt-in via HALOGEN_DRAFTER=block; HALOGEN_DF2_FILE=none/0 disables.
+    refusal pair: block-without-sidecar names the expected file + repo + env remedy (refusal A);
+                  block on non-qwen4 id refused (refusal A); block+none/0 combination refused (A).
+
+## 3. Vision towers (unchanged names/behaviour)
+
+  qwen4-35b-a3b-vision.hgn 893 MB optional -- introduced 0.22.2, i.e. ALREADY in baseline.
+  CHANGE THIS WINDOW: the 0.22.3-era qwen4a3 "text-only, tower not converted yet" refusal of
+  HALOGEN_VISION_TOWER is DELETED from check_vision; on 0.26.0 a Qwen4-35B-A3B checkpoint with
+  the tower file beside it serves images (scope correction O-section: effectively-NEW capability
+  on an OLD asset). dense27/flash tower sizing untouched at source level.
+
+## 4. Tune plans / calibration assets
+
+  No new plan filenames at source level. qwen4-drafter/v2 & dflash2 bring their own weights;
+  flash-tune.plan / *-tune.plan retunes expected INSIDE package images (release discipline:
+  "Retuned each release"-class churn; R2: sha compare vendored plans vs built 0.26.0 package).
+
+## 5. Eval/verification assets
+
+  /opt/halogen/kit/verify_tasks.json -- TP-notices NOW credits four benchmark datasets whose
+  items it copies verbatim (IFEval Apache-2.0; Omni-MATH Apache-2.0; BFCL Apache-2.0;
+  BigCodeBench-Hard Apache-2.0), sourced-field naming in the file itself. Content regeneration
+  likely across window (new Qwen4 shapes/tests); R2 byte/hash compare vs our vendored copy.
+
+## 6. NPU/XRT bundle
+
+  No source-level record of xrt.sha256/xrt.version content changes at the tags (not in repo).
+  CHANGELOG 0.25.0: "The image is much smaller, but this one update downloads it whole" --
+  packaging/pull-shape change (layer consolidation) with no per-file manifest delta at source
+  level; R2 inspect the built package's opt/halogen/npu records.
+
+## 7. Engines/data consumed opaquely by the launcher (R4 doctrine inputs)
+
+  NEW ENGINE BINARY EXPECTED IN PACKAGE: flash_serve-loom (only via ${_hg_flash_serve:-...}
+  seam; docs confirm "runs the Loom engine ... (flash_serve-loom)"). Whether the nix package for
+  0.26.0 vendors it (vs image-only, cf the O41 dense27 precedent) is PENDING-ROUND-2.

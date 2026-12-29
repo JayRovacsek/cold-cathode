@@ -1,0 +1,73 @@
+--- .tmp/vdiff23/src-v0.22.3/website/release.json	2026-12-29 14:01:38.291478167 +1100
++++ .tmp/vdiff23/src-v0.26.0/website/release.json	2026-12-29 14:01:42.848723849 +1100
+@@ -1,18 +1,62 @@
+ {
+-  "version": "0.22.3",
+-  "release_date": "2026-12-07",
++  "version": "0.26.0",
++  "release_date": "2026-12-28",
+   "patch_notes": [
+     {
+-      "version": "0.22.3",
+-      "text": "Qwen4-35B-A3B samples with Qwen's own thinking settings (temperature 1.0, top_p 0.95, top_k 20) when a request sends none, instead of decoding greedy; temperature 0 stays greedy. At a 1M context it keeps its full prefill arena when the GPU memory allows. New, off by default: HALOGEN_THINK_PRESENCE_PENALTY, a presence penalty only inside the thinking block."
++      "version": "0.26.0",
++      "text": "Loom programs can make a 3D model from several pictures and keep room for the answer in short replies. A change aimed at engine exits on Linux 7.3.9 and later, and the server reconnects to its engine by itself. Halogen's own models are unchanged."
+     },
+     {
+-      "version": "0.22.2",
+-      "text": "Qwen4-35B-A3B reads images: put qwen4-35b-a3b-vision.hgn (893 MB) beside the checkpoint and add HALOGEN_VISION_TOWER=1. The same request shapes and limits as Flash-Next and Qwen3.8-27B, and an image request can join the streams already decoding. Text serving is unchanged."
++      "version": "0.25.0",
++      "text": "Loom programs that make music, sound effects, speech, images and 3D models, or transcribe speech, now open, and simultaneous image requests no longer freeze one. The image is smaller. Halogen's own models are unchanged."
+     },
+     {
+-      "version": "0.22.1",
+-      "text": "Quantize your own fine-tunes of Qwen4-35B-A3B and Qwen3.8-Flash-Next with one command, `halogen quant`, calibrated on your own text: it calibrates, encodes, checks the new file, serves it once and writes its card. `halogen` now runs inside the image, so nothing is installed on your computer."
++      "version": "0.24.2",
++      "text": "Loom programs: the server's request defaults now apply, adding an image to a chat no longer makes the whole chat be read again, and tool calls can be required. Qwen4-35B-A3B answers short prompts sooner."
++    },
++    {
++      "version": "0.24.1",
++      "text": "Loom programs: packages that failed to start with a slot count set now start, and a likely cause of engine exits under load is fixed. Every other model is unchanged."
++    },
++    {
++      "version": "0.24.0",
++      "text": "A 5-bit Qwen4-35B-A3B checkpoint, closer to the original model, and a newly trained block drafter. Every other model is unchanged."
++    },
++    {
++      "version": "0.23.13",
++      "text": "Qwen4-35B-A3B: faster prefill and decode. Every other model is unchanged."
++    },
++    {
++      "version": "0.23.12",
++      "text": "Loom programs: requests that share a prompt read it once, long prompts keep streaming clients connected, and metrics are filled in. Every other model is unchanged."
++    },
++    {
++      "version": "0.23.11",
++      "text": "Loom programs: an optional on-disk prompt cache that survives restarts, and fixes for chat format, images, reasoning levels and tool-call text. Every other model is unchanged."
++    },
++    {
++      "version": "0.23.10",
++      "text": "Faster Qwen4-35B-A3B long prompts; Loom programs honor the slot count and no longer stop under extra load; Qwen4 draft acceptance reads correctly. Flash-Next and Qwen3.8-27B are unchanged."
++    },
++    {
++      "version": "0.23.9",
++      "text": "Faster Qwen4-35B-A3B drafting on prose and long prompts; fixes an engine exit on short replies with thinking on. Flash-Next, Qwen3.8-27B and Loom programs are unchanged."
++    },
++    {
++      "version": "0.23.8",
++      "text": "Faster Qwen4-35B-A3B prefill on long prompts. Flash-Next, Qwen3.8-27B and Loom programs are unchanged."
++    },
++    {
++      "version": "0.23.7",
++      "text": "Fixes a Qwen4-35B-A3B crash when sampled tool-calling sessions ran alongside others, and Loom programs can return token logprobs (opt-in)."
++    },
++    {
++      "version": "0.23.6",
++      "text": "Qwen4-35B-A3B drafts with a block drafter beside its draft head and verifies longer drafts in one pass: faster alone and with several sessions at once, greedy replies unchanged. Flash-Next, Qwen3.8-27B and Loom programs are unchanged."
++    },
++    {
++      "version": "0.23.5",
++      "text": "Four reported problems are fixed: JSON schema replies on Qwen4-35B-A3B no longer stop partway with many sessions at once, a full disk prompt cache no longer slows the next request on Qwen4-35B-A3B, a request naming another halogen model gets a 404, and string-or-list tool arguments keep their list. Flash-Next, Qwen3.8-27B and Loom programs are unchanged."
+     }
+   ],
+   "figures": {

@@ -1,0 +1,74 @@
+# PROVENANCE -- version-diff-0.22.3-0.26.0
+
+Generated 2026-12-29 (UTC ~06:00-07:00) by a cold-cathode analysis subagent.
+Template: `version-diff-0.20.5-0.22.3/`. Method this round is SOURCE-LEVEL ONLY, sanctioned by
+the task: raw GitHub API/tag enumeration + shallow git clones of the two tags in scratch
+(`./.tmp/vdiff23/`, cleaned after assembly); plain `diff -u`; `grep`/`md5sum`/`wc`. NO binary
+execution occurred (none exists at tag level anyway; and this host cannot run the shipped
+generic-linux ELFs -- rc 127, same wall as the last round). Binutils/decompiler-tier checks are
+reserved for ROUND 2 per `ROUND2-SLOTS.md`.
+
+## Corpus provenance
+
+| side | what | identity |
+|------|------|----------|
+| OLD repo | upstream git tag **v0.22.3** of `https://github.com/peonist-ai/halogen-flash-server` | commit `e0e3eb03c8792c65ae02dd144028d1345bd40ab3`; shallow clone |
+| NEW repo | upstream git tag **v0.26.0** | commit `7eb2e888e2b37d4794cbee1e634999dd3ddca185`; ANNOTATED tag object `f58e6b2287d7493fcb1e4ddc439a93128b5c51e6`, tagger `wenis <wenis@users.noreply.github.com>`, stamped **2026-12-29T02:35:04Z**, UNSIGNED ("0.26.0") |
+
+Key file identities (full md5):
+
+  file                       v0.22.3                           v0.26.0
+  -------------------------  ---------------------------------  ---------------------------------
+  deploy/entrypoint.sh       40e388db8ea5ee469afc45500a00cdeb  9e4ad66e71c35476e573bc74be7a8583
+  CHANGELOG.md               63e7517ad0fe1b49659e9dcd92f46566  a8e4a8a3631b75a43ab8f8b1fa756fdb
+  website/release.json       6067bb96…(8-char in file-stats)    582409e953709b238a6b588ed52b14c6
+  tools/bench-serving.py     a1239328ec5cf12afcd79eb7b34a4278  IDENTICAL
+  tools/halogen-bench.py     819b7bd4c6b2d05cc422c6c52cd03a60  IDENTICAL
+  tools/eval-prompts.json    bab74363251b3ce1658967326bac5f58  IDENTICAL
+
+(The three IDENTICAL md5s also match the copies extracted from the 0.22.3 SHIPPED IMAGE in the
+last round -- cross-release stability of the bench assets.)
+
+## Tag resolution and the pin
+
+Resolution path (all via api.github.com, anonymous):
+  * `GET /repos/peonist-ai/halogen-flash-server/tags?per_page=30` -> newest-first listing topped
+    by v0.26.0; `GET .../releases` -> EMPTY ([]): this project publishes tags only, no GitHub
+    Releases objects, hence no published release notes/downloads beyond CHANGELOG.md + website/
+    release.json. Digests/OCI labels therefore have no first-party publication channel here.
+  * `GET .../git/ref/tags/v0.26.0` + `/git/tags/<obj>` for the stamp above; `git ls-remote`
+    confirmed the same SHAs over the git wire before cloning.
+
+PIN DECISION: target = v0.26.0 @ 7eb2e888. Movement watch: the tag was pushed HOURS before this
+run began (02:35 UTC vs ~06:00 UTC run start, same calendar day). If upstream cuts v0.26.1+ while
+phase 2 proceeds, DO NOT chase: this analysis stays pinned to 7eb2e888; re-pin only via a new
+FULL round, recording the skip-range in that round's PROVENANCE. Intermediate tags v0.22.4 …
+v0.23.13, v0.24.0-2, v0.25.0 exist and their narrative is preserved wholesale inside
+changelog-0.22.4-to-0.26.0.md (the jump supersedes them individually -- single-bump doctrine).
+
+Release date of record: release.json `release_date: "2026-12-28"` (one day ahead of the tag
+stamp; treated as author-time vs push-time skew, not a conflict).
+
+## The tag-vs-shipped-artifact asymmetry (carried forward, actively exploited)
+
+The LAST round's NEW side was the SHIPPED IMAGE 0.22.3 (OCI revision label `e1a9453a7f11`),
+whose entrypoint.sh differed from tag v0.22.3 by a packager env prelude AND by an entire
+`model_sampling_defaults` hoist ABSENT from the tag (last-round evidence:
+version-diff-0.20.5-0.22.3/entrypoint.diff line ~572). Verified this round against fresh clones:
+grep for "card's settings" hits docs/CHANGELOG only at v0.22.3 tag; hits entrypoint only at
+v0.26.0 tag. Our certified cc-launcher implemented NEITHER (no injection anywhere in crates/) --
+consistent with the TAG reading, i.e. the port already treated tag-tree content as canonical for
+launcher logic while treating shipped-python-as-data separately. CONSEQUENCE adopted here:
+ROUND 2 must build BOTH sides FROM TAGS (sibling nix-wizard), eliminating the historic mixture;
+any further image-content comparison becomes a labelled THIRD side. See
+fe-source-status.txt cross-reference and the objectives doc KEY-UNKNOWN note 2.
+
+## Coverage audit (mechanical, recorded)
+
+diff -rq excluding .git yields 25 changed files + 1 addition; every one maps to a stored artefact
+(tree-compare.txt placement map; audit pass found zero unbucketed paths beyond .git noise).
+Entry point grew 2599 -> 2953 lines; unified diff 718 lines / +406 / -52 (file-stats.tsv).
+Entrypoint HALOGEN_* identifier census: 130 -> 175 unique identifiers; the comm-delta lists
+EXACTLY 45 NEW + 0 REMOVED (130+45=175, arithmetically closed -- the earlier draft note of
+"+43" was a miscount; the authoritative list is env-delta-entrypoint.txt, recounted mechanically
+by the generating script).

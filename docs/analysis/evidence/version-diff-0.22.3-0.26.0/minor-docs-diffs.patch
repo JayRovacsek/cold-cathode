@@ -1,0 +1,153 @@
+--- .tmp/vdiff23/src-v0.22.3/AGENTS.md	2026-12-29 14:01:38.287467036 +1100
++++ .tmp/vdiff23/src-v0.26.0/AGENTS.md	2026-12-29 14:01:42.845136737 +1100
+@@ -42,7 +42,7 @@
+   --ipc=host --ulimit memlock=-1:-1 \
+   -e HALOGEN_DOWNLOAD=peonist-ai/halogen-qwen3.8-flash-next \
+   -v ~/halogen-models:/models \
+-  ghcr.io/peonist-ai/halogen-flash-server:0.22.3
++  ghcr.io/peonist-ai/halogen-flash-server:0.26.0
+ ```
+ 
+ - The `mkdir` matters on Podman: it refuses a bind mount whose source is
+--- .tmp/vdiff23/src-v0.22.3/docs/NPU.md	2026-12-29 14:01:38.288906569 +1100
++++ .tmp/vdiff23/src-v0.26.0/docs/NPU.md	2026-12-29 14:01:42.846372857 +1100
+@@ -77,7 +77,7 @@
+   -e HALOGEN_DOWNLOAD=peonist-ai/halogen-qwen3.8-flash-next \
+   -e HALOGEN_NPU_MODELS=decider-0.8b,qwen3-embedding-0.6b,qwen3-reranker-0.6b,qwen3guard-gen-0.6b,qwen3.5-2b \
+   -v ~/halogen-models:/models \
+-  ghcr.io/peonist-ai/halogen-flash-server:0.22.3
++  ghcr.io/peonist-ai/halogen-flash-server:0.26.0
+ ```
+ 
+ `HALOGEN_DOWNLOAD` fetches the files of the NPU models that `HALOGEN_NPU_MODELS` names, into `/models/npu`, and the
+--- .tmp/vdiff23/src-v0.22.3/docs/checkpoint-tools.md	2026-12-29 14:01:38.289550794 +1100
++++ .tmp/vdiff23/src-v0.26.0/docs/checkpoint-tools.md	2026-12-29 14:01:42.847078908 +1100
+@@ -27,7 +27,7 @@
+   --device /dev/kfd --device /dev/dri --group-add keep-groups \
+   --ipc=host --ulimit memlock=-1:-1 \
+   -v ~/halogen-models:/models:ro \
+-  ghcr.io/peonist-ai/halogen-flash-server:0.22.3 \
++  ghcr.io/peonist-ai/halogen-flash-server:0.26.0 \
+   MODE [FILE] [flags]
+ ```
+ 
+--- .tmp/vdiff23/src-v0.22.3/docs/codex.md	2026-12-29 14:01:38.289550794 +1100
++++ .tmp/vdiff23/src-v0.26.0/docs/codex.md	2026-12-29 14:01:42.847078908 +1100
+@@ -143,7 +143,7 @@
+ 
+ | metric | what it is |
+ |---|---|
+-| `llamacpp:prompt_tokens_total`, `llamacpp:tokens_predicted_total`, and their `_seconds_total` counters | the engine's own per-request numbers, summed (`prompt_n` is the processed count) |
++| `llamacpp:prompt_tokens_total`, `llamacpp:tokens_predicted_total`, and their `_seconds_total` counters | the engine's own per-request numbers, summed (`prompt_n` is the processed count); they move while a request runs, the prompt as it is read and the tokens as they are generated |
+ | `llamacpp:prompt_tokens_seconds`, `llamacpp:predicted_tokens_seconds` | rates over the requests since the last scrape |
+ | `llamacpp:requests_processing`, `llamacpp:requests_deferred` | queue state |
+ | `llamacpp:kv_cache_tokens`, `llamacpp:kv_cache_usage_ratio` | the engine's own occupancy: the positions its pool holds in every region, busy and held, over the pool, as of the last completed request |
+--- .tmp/vdiff23/src-v0.22.3/docs/getting-started.md	2026-12-29 14:01:38.289550794 +1100
++++ .tmp/vdiff23/src-v0.26.0/docs/getting-started.md	2026-12-29 14:01:42.847078908 +1100
+@@ -16,7 +16,7 @@
+   --ipc=host --ulimit memlock=-1:-1 \
+   -e HALOGEN_DOWNLOAD=peonist-ai/halogen-qwen3.8-flash-next \
+   -v ~/halogen-models:/models \
+-  ghcr.io/peonist-ai/halogen-flash-server:0.22.3
++  ghcr.io/peonist-ai/halogen-flash-server:0.26.0
+ ```
+ 
+ That is the whole thing. It fetches the weights from
+@@ -65,7 +65,7 @@
+   --device /dev/kfd --device /dev/dri --group-add keep-groups \
+   --ipc=host --ulimit memlock=-1:-1 \
+   -v ~/halogen-models:/models:ro \
+-  ghcr.io/peonist-ai/halogen-flash-server:0.22.3
++  ghcr.io/peonist-ai/halogen-flash-server:0.26.0
+ ```
+ 
+ The weights repo carries the tokenizer, so one `-v` is all either form needs.
+--- .tmp/vdiff23/src-v0.22.3/docs/quantize.md	2026-12-29 14:01:38.289550794 +1100
++++ .tmp/vdiff23/src-v0.26.0/docs/quantize.md	2026-12-29 14:01:42.847078908 +1100
+@@ -14,7 +14,7 @@
+ alias halogen='podman run --rm -it --device /dev/kfd --device /dev/dri --group-add keep-groups \
+   --security-opt seccomp=unconfined --security-opt label=disable --ipc=host --ulimit memlock=-1:-1 \
+   -v ~/halogen-models:/models -v ~/finetunes:/finetunes:ro \
+-  ghcr.io/peonist-ai/halogen-flash-server:0.22.3 halogen'
++  ghcr.io/peonist-ai/halogen-flash-server:0.26.0 halogen'
+ ```
+ 
+ - Your models folder goes at `/models`. A relative path (`--text train.jsonl`, a file to check) is read from there.
+@@ -25,7 +25,7 @@
+ step itself (podman if installed, else docker), and paths are your own:
+ 
+ ```bash
+-podman run --rm ghcr.io/peonist-ai/halogen-flash-server:0.22.3 front-door > halogen && chmod +x halogen
++podman run --rm ghcr.io/peonist-ai/halogen-flash-server:0.26.0 front-door > halogen && chmod +x halogen
+ ```
+ 
+ ## What you need
+--- .tmp/vdiff23/src-v0.22.3/docs/qwen3.8-27b.md	2026-12-29 14:01:38.289550794 +1100
++++ .tmp/vdiff23/src-v0.26.0/docs/qwen3.8-27b.md	2026-12-29 14:01:42.847078908 +1100
+@@ -23,7 +23,7 @@
+   --ipc=host --ulimit memlock=-1:-1 \
+   -e HALOGEN_DOWNLOAD=peonist-ai/halogen-qwen3.8-27b-ht4 \
+   -v ~/halogen-models:/models \
+-  ghcr.io/peonist-ai/halogen-flash-server:0.22.3
++  ghcr.io/peonist-ai/halogen-flash-server:0.26.0
+ ```
+ 
+ or download them yourself into a models folder:
+@@ -42,7 +42,7 @@
+   --ipc=host --ulimit memlock=-1:-1 \
+   -e HALOGEN_CHECKPOINT=/models/qwen38-27b-ht4.hgn \
+   -v ~/halogen-models:/models:ro \
+-  ghcr.io/peonist-ai/halogen-flash-server:0.22.3
++  ghcr.io/peonist-ai/halogen-flash-server:0.26.0
+ ```
+ 
+ A models folder that holds only this checkpoint serves it with no setting. The server reads the file itself to choose
+--- .tmp/vdiff23/src-v0.22.3/docs/host-setup.md	2026-12-29 14:01:38.289550794 +1100
++++ .tmp/vdiff23/src-v0.26.0/docs/host-setup.md	2026-12-29 14:01:42.847078908 +1100
+@@ -221,7 +221,7 @@
+   -e HALOGEN_KV_POOL_POSITIONS=262144 \
+   -e HALOGEN_KV_SLOTS=2 \
+   -v ~/halogen-models:/models:ro \
+-  ghcr.io/peonist-ai/halogen-flash-server:0.22.3
++  ghcr.io/peonist-ai/halogen-flash-server:0.26.0
+ ```
+ 
+ **The smallest footprint at the full context.** The prefill arena halves.
+@@ -237,7 +237,7 @@
+   -e HALOGEN_KV_SLOTS=2 \
+   -e HALOGEN_MAX_TOK=16384 \
+   -v ~/halogen-models:/models:ro \
+-  ghcr.io/peonist-ai/halogen-flash-server:0.22.3
++  ghcr.io/peonist-ai/halogen-flash-server:0.26.0
+ ```
+ 
+ **If 131k of context is enough.** The pool cannot be smaller than one
+@@ -253,7 +253,7 @@
+   -e HALOGEN_KV_SLOTS=2 \
+   -e HALOGEN_MAX_TOK=16384 \
+   -v ~/halogen-models:/models:ro \
+-  ghcr.io/peonist-ai/halogen-flash-server:0.22.3
++  ghcr.io/peonist-ai/halogen-flash-server:0.26.0
+ ```
+ 
+ **Beside other GPU servers, count the hardware queues.** Another project
+--- .tmp/vdiff23/src-v0.22.3/llms.txt	2026-12-29 14:01:38.289550794 +1100
++++ .tmp/vdiff23/src-v0.26.0/llms.txt	2026-12-29 14:01:42.847078908 +1100
+@@ -38,6 +38,7 @@
+ - [Precision](https://raw.githubusercontent.com/peonist-ai/halogen-flash-server/main/docs/precision.md): what you get, and how to trade it
+ - [Qwen3.8-27B](https://raw.githubusercontent.com/peonist-ai/halogen-flash-server/main/docs/qwen3.8-27b.md): serve Qwen3.8-27B from the same image: the files, starting it, images, LoRA adapters, memory
+ - [Qwen4-35B-A3B](https://raw.githubusercontent.com/peonist-ai/halogen-flash-server/main/docs/qwen4-35b-a3b.md): serve Qwen4-35B-A3B from the same image, text only for now: the files, starting it, many sessions at once, memory
++- [Loom programs](https://raw.githubusercontent.com/peonist-ai/halogen-flash-server/main/docs/loom.md): serve a compiled Loom package from the same image (text, speech, music, transcription, images, 3D models): what runs, how to start it, what works, what is refused by name, known limits
+ - [Quantize your own fine-tune](https://raw.githubusercontent.com/peonist-ai/halogen-flash-server/main/docs/quantize.md): `halogen quant` and `halogen calibrate`: turn a fine-tune of Qwen4-35B-A3B or Flash-Next into a checkpoint calibrated on your text, run inside the image
+ - [Bring your own GGUF](https://raw.githubusercontent.com/peonist-ai/halogen-flash-server/main/docs/gguf.md): run a llama.cpp GGUF of this model on these kernels, and what that costs and buys
+ - [Measuring a checkpoint](https://raw.githubusercontent.com/peonist-ai/halogen-flash-server/main/docs/checkpoint-tools.md): verify, inspect, ppl and niah as modes of the image
+--- .tmp/vdiff23/src-v0.22.3/mkdocs.yml	2026-12-29 14:01:38.289550794 +1100
++++ .tmp/vdiff23/src-v0.26.0/mkdocs.yml	2026-12-29 14:01:42.847078908 +1100
+@@ -72,6 +72,7 @@
+       - Precision: precision.md
+       - Qwen3.8-27B: qwen3.8-27b.md
+       - Qwen4-35B-A3B: qwen4-35b-a3b.md
++      - Loom programs: loom.md
+       - Quantize your own fine-tune: quantize.md
+       - Bring your own GGUF: gguf.md
+       - Measuring a checkpoint: checkpoint-tools.md
